@@ -15,6 +15,8 @@ project and task list (ADR-0031); MetaPlan is gone, apart from the conversion of
 
 Recent work:
 
+- T-0052 (0.26.8, not released): exiting while the window is hidden or minimized no longer loses its
+  position and size (ADR-0044).
 - T-0051: the largest total in the By day chart no longer covers the hours on the axis.
 - T-0050: Jiff 1.0.3. All zones from 1995 through 2045 give the same results, except Cuba from
   2026-11-01, which IANA 2026f changed.
@@ -95,9 +97,9 @@ do not change the Windows app mode.
 ## Exact next step
 
 0.26.7 is published, and the owner reports that Production runs it. The next change to a production input
-starts 0.26.8, built through scripts/build.ps1 only for its release. T-0052, the window
-that did not return to its place and size, is in progress: the fix is in `main` as 0.26.8, not built for
-release, and the real window check needs the owner's permission.
+starts 0.26.8, built through scripts/build.ps1 only for its release. T-0052 is
+done in `main` as 0.26.8 and checked in the real Development window; 0.26.8 is not built for release. Ask
+the owner whether to push, build and release it, and then whether their window keeps its place.
 See [tasks/INDEX.md](../tasks/INDEX.md) for T-0034 and T-0037; the SignPath application is postponed
 by the owner (2026-11-06). Research compatibility before any further migration.
 
