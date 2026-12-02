@@ -6,9 +6,9 @@ Updated: 2026-12-02. History lives in Git and the task cards, and decisions in t
 
 A local Windows tray application in Rust, using egui/eframe, tray-icon and bundled SQLite.
 Current release: 0.26.8 (2026-12-02), with T-0052. 0.26.7 (2026-12-02) held T-0048 to T-0051, and 0.26.5
-(2026-11-09) T-0046 and T-0047; 0.26.3 was the first published release (2026-11-06). 0.26.4, built with T-0046 alone, and 0.26.6, built
-with T-0048 to T-0050, were never published. The owner runs 0.26.7
-as Production since 2026-12-02, by their report; 0.26.3 upgraded the real history to schema five, and 0.26.5
+(2026-11-09) T-0046 and T-0047; 0.26.3 was the first published release (2026-11-06). 0.26.4, built with
+T-0046 alone, and 0.26.6, built with T-0048 to T-0050, were never published. The owner runs 0.26.7 as
+Production since 2026-12-02, by their report; 0.26.3 upgraded the real history to schema five, and 0.26.5
 switched it to the write-ahead log, confirmed from the file header. The application owns its
 project and task list (ADR-0031); MetaPlan is gone, apart from the conversion of older history in
 `src/tracking/migrate.rs`.
