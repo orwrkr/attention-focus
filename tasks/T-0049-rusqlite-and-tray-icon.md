@@ -42,8 +42,17 @@ license notices.
 - From the changelogs, not measured here: `tray-icon` 0.27 stops a timer that used CPU after the cursor
   left the tray icon on Windows, and `rusqlite` 0.43 rejects empty SQL, which the tests do not meet.
 
+- In the running Development build of both tasks on 2026-12-02, with the owner's permission: the tray icon
+  with its D badge in the overflow area, its menu, Start from the menu, the running icon, Stop by a double
+  click, and one click that brings back a window hidden to the tray. One 10-second session was saved with
+  the reason `stop`. CPU use was 1.2% of one core before hovering over the icon, 1.1% right after the
+  cursor left it and 0.5% later.
+
 ## Handoff
 
-Not checked: the tray menu, its clicks and the CPU use after hovering in the running application, which
-need the owner's permission for a desktop session. Pull requests #11 and #12 become obsolete once `main`
-with this change is pushed. 0.26.6 is still not built.
+Pushed to `main` on 2026-12-02 with T-0050; CI and CodeQL passed there. Dependabot closed #10 and #11, and
+#12 was closed with a note. Dependabot lists no open alert, and the `glib` alert stays dismissed.
+0.26.6 is still not built.
+
+Not checked: the tray menu's Show and Exit items, the CPU use of the earlier version for comparison, and a
+tray icon shown on the taskbar rather than in the overflow area.

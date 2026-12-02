@@ -93,8 +93,7 @@ do not change the Windows app mode.
 
 0.26.5 is published and runs as Production. `main` is 0.26.6 with T-0048 to T-0050 and is not built;
 the next substantial change joins 0.26.6, built through scripts/build.ps1 only for its release. T-0049
-and T-0050 are not pushed; pushing needs the owner's instruction, and Dependabot pull requests #10 to
-#12 become obsolete with it. Then check the tray in Development, with the owner's permission. See
+and T-0050 are pushed, and the tray was checked in Development. See
 [tasks/INDEX.md](../tasks/INDEX.md) for T-0034 and T-0037; the SignPath application is postponed
 by the owner (2026-11-06). Research compatibility before any further migration.
 
