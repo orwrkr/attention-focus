@@ -95,8 +95,9 @@ do not change the Windows app mode.
 ## Exact next step
 
 0.26.7 is published, and the owner reports that Production runs it. The next change to a production input
-starts 0.26.8, built through scripts/build.ps1 only for its release. The next recorded task is T-0052, the
-window that did not return to its place and size after that upgrade; ask the owner first what they saw.
+starts 0.26.8, built through scripts/build.ps1 only for its release. T-0052, the window
+that did not return to its place and size, is in progress: the fix is in `main` as 0.26.8, not built for
+release, and the real window check needs the owner's permission.
 See [tasks/INDEX.md](../tasks/INDEX.md) for T-0034 and T-0037; the SignPath application is postponed
 by the owner (2026-11-06). Research compatibility before any further migration.
 

@@ -9,6 +9,7 @@ use attention_focus::{
     profiles::{Paths, Profile},
     project_ui, report_ui, tracking,
     tray_interaction::{Clicks, WindowRaise},
+    window_memory::WindowMemory,
 };
 use eframe::egui;
 use std::{
@@ -50,6 +51,7 @@ struct Desktop {
     error: Option<String>,
     exiting: bool,
     last_geometry: Option<egui::Rect>,
+    window_memory: WindowMemory,
     clicks: Clicks,
     raise: WindowRaise,
     directory: std::path::PathBuf,
@@ -322,6 +324,7 @@ impl Desktop {
             error: error.or(width_error),
             exiting: false,
             last_geometry: None,
+            window_memory: WindowMemory::restore(context.storage),
             clicks: Clicks::default(),
             raise: WindowRaise::default(),
             directory,
@@ -578,6 +581,7 @@ impl eframe::App for Desktop {
             (self.activity.note != self.state.activity.note).then(|| self.activity.note.clone());
         eframe::set_value(storage, "note_draft", &draft);
         self.reports.save(storage);
+        self.window_memory.save(storage);
     }
     fn auto_save_interval(&self) -> Duration {
         // UI preferences can be coalesced; durable tracking has its own checkpoints.
@@ -808,6 +812,9 @@ impl eframe::App for Desktop {
         if geometry != self.last_geometry {
             self.last_geometry = geometry;
             ctx.request_repaint();
+        }
+        if let Some(window) = frame.winit_window() {
+            self.window_memory.observe(ctx.zoom_factor(), window);
         }
         // Never reuse the stale close input available to hidden-window logic.
         if ctx.input(|input| input.viewport().close_requested()) && !self.exiting {

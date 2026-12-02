@@ -29,6 +29,7 @@ pub mod time_picker;
 pub mod tracking;
 pub mod tray_interaction;
 pub mod ui_support;
+pub mod window_memory;
 
 /// The project site, linked from About. The application never fetches it: a click hands the
 /// address to the default browser.
