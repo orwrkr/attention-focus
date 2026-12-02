@@ -6,8 +6,7 @@ Updated: 2026-12-02. History lives in Git and the task cards, and decisions in t
 
 A local Windows tray application in Rust, using egui/eframe, tray-icon and bundled SQLite.
 Current release: 0.26.8 (2026-12-02), with T-0052. 0.26.7 (2026-12-02) held T-0048 to T-0051, and 0.26.5
-(2026-11-09) T-0046 and T-0047;
-0.26.3 was the first published release (2026-11-06). 0.26.4, built with T-0046 alone, and 0.26.6, built
+(2026-11-09) T-0046 and T-0047; 0.26.3 was the first published release (2026-11-06). 0.26.4, built with T-0046 alone, and 0.26.6, built
 with T-0048 to T-0050, were never published. The owner runs 0.26.7
 as Production since 2026-12-02, by their report; 0.26.3 upgraded the real history to schema five, and 0.26.5
 switched it to the write-ahead log, confirmed from the file header. The application owns its
@@ -61,7 +60,8 @@ The `v0.25.2`, `v0.26.1` and `v0.26.2` drafts were deleted as well; their tags r
 was verified and published, unsigned. `v0.26.5` was verified the same way, its draft's hashes,
 version and source fingerprint matching the local build, and published unsigned as the latest
 release with a section on its changes. `v0.26.7` was checked and published unsigned in the same way on
-2026-12-02, at tag commit `ee6c30d`, and `v0.26.8` on the same day, at `dc1d8f3`. 0.26.0, 0.26.4 and 0.26.6 were built but never tagged.
+2026-12-02, at tag commit `ee6c30d`, and `v0.26.8` on the same day, at `dc1d8f3`.
+0.26.0, 0.26.4 and 0.26.6 were built but never tagged.
 
 The ignored `local/` directory holds useful context that does not belong in a public repository:
 machine notes, prepared application answers, helper tools and retired logs. Clones do not have
@@ -99,7 +99,8 @@ do not change the Windows app mode.
 
 0.26.8 is published. The owner last reported running 0.26.7 as Production; ask whether they upgraded and
 whether the window now keeps its place after an exit from the tray. The next change to a production input
-starts 0.26.9, built through scripts/build.ps1 only for its release. No task is in progress.
+starts 0.26.9, built through scripts/build.ps1 only for its release. Only T-0034 is
+still in progress.
 See [tasks/INDEX.md](../tasks/INDEX.md) for T-0034 and T-0037; the SignPath application is postponed
 by the owner (2026-11-06). Research compatibility before any further migration.
 
