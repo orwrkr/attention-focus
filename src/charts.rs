@@ -717,6 +717,23 @@ fn columns(ui: &mut egui::Ui, chart: &Chart, styles: &Styles, ink: Ink) {
         .fold(0.0, f32::max);
     let stride = layout.date_stride(widest_date);
     let first_most = chart.days.iter().position(|day| day.total_ms() == most);
+    let total_label = |column: usize, day: &ChartDay, parts: &[(Option<i64>, State, Rect)]| {
+        let total = day.total_ms();
+        let label = painter.layout_no_wrap(hm(total), small(), ink.text);
+        let size = label.size();
+        // Inside the plot, so a total wider than its column covers no hours on the axis.
+        let center = layout
+            .center(column)
+            .min(rect.right() - size.x / 2.0)
+            .max(rect.left() + layout.left + size.x / 2.0);
+        let stack_top = parts.last().map_or(layout.y(total), |part| part.2.top());
+        let at = egui::pos2(center - size.x / 2.0, stack_top - 3.0 - size.y);
+        (Rect::from_min_size(at, size), label)
+    };
+    let largest = first_most.map(|column| {
+        let day = &chart.days[column];
+        total_label(column, day, &layout.stack(column, day)).0
+    });
     for (column, day) in chart.days.iter().enumerate() {
         let parts = layout.stack(column, day);
         let last = parts.len().saturating_sub(1);
@@ -736,13 +753,11 @@ fn columns(ui: &mut egui::Ui, chart: &Chart, styles: &Styles, ink: Ink) {
         let total = day.total_ms();
         if total > 0 {
             // A total wider than its column would collide; the largest always shows.
-            let label = painter.layout_no_wrap(hm(total), small(), ink.text);
-            let size = label.size();
-            if size.x + 2.0 <= band || Some(column) == first_most {
-                let center = layout.center(column).min(rect.right() - size.x / 2.0);
-                let stack_top = parts.last().map_or(layout.y(total), |part| part.2.top());
-                let at = egui::pos2(center - size.x / 2.0, stack_top - 3.0 - size.y);
-                painter.galley(at, label, ink.text);
+            let (place, label) = total_label(column, day, &parts);
+            let clear = place.width() + 2.0 <= band
+                && !largest.is_some_and(|largest| largest.intersects(place));
+            if clear || Some(column) == first_most {
+                painter.galley(place.min, label, ink.text);
             }
         }
         if column % stride == 0 {
@@ -1806,6 +1821,74 @@ mod tests {
                                 !first.intersects(*second),
                                 "{width} wide, {count} days: {wanted} collide"
                             );
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_largest_total_stays_clear_of_the_axis_hours_and_of_other_totals() {
+        // (largest total, its neighbors), in milliseconds. The last neighbors are nearly as tall.
+        let cases = [
+            (19_560_000, 60_000),
+            (45_000_000, 3_600_000),
+            (19_560_000, 18_000_000),
+        ];
+        for width in [344.0, 544.0, 1000.0] {
+            for count in [2, 14, 30, 92] {
+                for largest_at in [0, 1, count - 1] {
+                    for (most, other) in cases {
+                        let days = (0..count).map(|index| ChartDay {
+                            long_label: "Wed 30 Sep".into(),
+                            short_label: "Wed 30".into(),
+                            saved: vec![ChartPart {
+                                project: Some(1),
+                                ms: if index == largest_at { most } else { other },
+                            }],
+                            running: None,
+                            review_ms: 0,
+                        });
+                        let chart = Chart {
+                            days: days.collect(),
+                            series: vec![ChartSeries {
+                                project: Some(1),
+                                title: "Alpha".into(),
+                                total_ms: most + other * (count as u64 - 1),
+                            }],
+                            ..Chart::default()
+                        };
+                        let mut harness = Harness::new(chart, View::Days);
+                        harness.width = width;
+                        harness.frame(vec![], 0.0);
+                        let output = harness.frame(vec![], 0.1);
+                        let case = format!("{width} wide, {count} days, at {largest_at}, {most}");
+                        let texts: Vec<(String, Rect)> = output
+                            .shapes
+                            .iter()
+                            .filter_map(|shape| match &shape.shape {
+                                egui::Shape::Text(text) => Some((
+                                    text.galley.job.text.clone(),
+                                    Rect::from_min_size(text.pos, text.galley.size()),
+                                )),
+                                _ => None,
+                            })
+                            .collect();
+                        let largest = hm(most);
+                        let found: Vec<Rect> = texts
+                            .iter()
+                            .filter(|(text, _)| *text == largest)
+                            .map(|(_, rect)| *rect)
+                            .collect();
+                        assert_eq!(found.len(), 1, "{case}: the largest total always shows");
+                        for (text, rect) in &texts {
+                            if *text != largest {
+                                assert!(
+                                    !rect.intersects(found[0]),
+                                    "{case}: {largest} covers {text}"
+                                );
+                            }
                         }
                     }
                 }

@@ -14,11 +14,12 @@ project and task list (ADR-0031); MetaPlan is gone, apart from the conversion of
 
 Recent work:
 
+- T-0051: the largest total in the By day chart no longer covers the hours on the axis.
 - T-0050: Jiff 1.0.3. All zones from 1995 through 2045 give the same results, except Cuba from
   2026-11-01, which IANA 2026f changed.
 - T-0049: `rusqlite` 0.43 and `tray-icon` 0.27 with `muda` 0.22; the bundled SQLite is unchanged.
 - T-0048: `pypdf` dropped from the PDF tools, since no script imports it; the guide exports
-  byte-identically without it. `main` is 0.26.6, not built and not released.
+  byte-identically without it. It is in 0.26.7.
 - T-0047: the history uses a write-ahead log with FULL sync: Start and Stop commit in 2 to 4 ms
   instead of about 9 ms, and no longer slow to seconds when memory is short (ADR-0043).
 - T-0046: reduced report and snapshot costs as history grows, without a schema change (ADR-0042).
@@ -91,11 +92,11 @@ do not change the Windows app mode.
 
 ## Exact next step
 
-0.26.5 is published and runs as Production. `main` is 0.26.6 with T-0048 to T-0050 and is not built;
-the next substantial change joins 0.26.6, built through scripts/build.ps1 only for its release. T-0049
-and T-0050 are pushed, and the tray was checked in Development. See
-[tasks/INDEX.md](../tasks/INDEX.md) for T-0034 and T-0037; the SignPath application is postponed
-by the owner (2026-11-06). Research compatibility before any further migration.
+0.26.7 holds T-0048 to T-0051 and is built and verified locally; its tag `v0.26.7` starts the draft that
+is checked and published at the owner's instruction (2026-12-02). 0.26.6 was built and never published.
+The owner upgrades Production from 0.26.5. See [tasks/INDEX.md](../tasks/INDEX.md) for T-0034 and
+T-0037; the SignPath application is postponed by the owner (2026-11-06). Research compatibility before
+any further migration.
 
 Keep one primary task active. Publish only through scripts/build.ps1, preserving the canonical
 EXE path; a locked output must fail without alternate copies. Every shipped change requires

@@ -47,7 +47,8 @@ license notices.
   click, and one click that brings back a window hidden to the tray. One 10-second session was saved with
   the reason `stop`. CPU use was 1.2% of one core before hovering over the icon, 1.1% right after the
   cursor left it and 0.5% later. Exit from the menu closed the application in about 0.3 seconds, and the
-  history passed `integrity_check` afterwards with all 98 sessions.
+  history passed `integrity_check` afterwards with all 98 sessions. Show brought back a window hidden to
+  the tray.
 
 ## Handoff
 
@@ -55,5 +56,5 @@ Pushed to `main` on 2026-12-02 with T-0050; CI and CodeQL passed there. Dependab
 #12 was closed with a note. Dependabot lists no open alert, and the `glib` alert stays dismissed.
 0.26.6 is still not built.
 
-Not checked: the tray menu's Show item, the CPU use of the earlier version for comparison, and a
-tray icon shown on the taskbar rather than in the overflow area.
+Not checked: the CPU use of the earlier version for comparison, and a tray icon shown on the taskbar
+rather than in the overflow area.
