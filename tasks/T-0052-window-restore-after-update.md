@@ -69,4 +69,5 @@ confirmed it, as listed in the checks.
 
 0.26.8 was built and verified with `scripts/build.ps1` and `scripts/verify-release.ps1`, and published
 unsigned on 2026-12-02 from tag `v0.26.8` at `dc1d8f3`. The draft's files matched its manifest, and its
-version and source fingerprint matched the local build. Next: the owner's report from Production.
+version and source fingerprint matched the local build. The owner reported the same day that the
+window keeps its place in Production. Nothing is left in this task.

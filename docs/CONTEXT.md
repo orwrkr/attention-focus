@@ -7,7 +7,7 @@ Updated: 2026-12-02. History lives in Git and the task cards, and decisions in t
 A local Windows tray application in Rust, using egui/eframe, tray-icon and bundled SQLite.
 Current release: 0.26.8 (2026-12-02), with T-0052. 0.26.7 (2026-12-02) held T-0048 to T-0051, and 0.26.5
 (2026-11-09) T-0046 and T-0047; 0.26.3 was the first published release (2026-11-06). 0.26.4, built with
-T-0046 alone, and 0.26.6, built with T-0048 to T-0050, were never published. The owner runs 0.26.7 as
+T-0046 alone, and 0.26.6, built with T-0048 to T-0050, were never published. The owner runs 0.26.8 as
 Production since 2026-12-02, by their report; 0.26.3 upgraded the real history to schema five, and 0.26.5
 switched it to the write-ahead log, confirmed from the file header. The application owns its
 project and task list (ADR-0031); MetaPlan is gone, apart from the conversion of older history in
@@ -97,8 +97,8 @@ do not change the Windows app mode.
 
 ## Exact next step
 
-0.26.8 is published. The owner last reported running 0.26.7 as Production; ask whether they upgraded and
-whether the window now keeps its place after an exit from the tray. The next change to a production input
+0.26.8 is published, and the owner reports that its window keeps its place in Production.
+The next change to a production input
 starts 0.26.9, built through scripts/build.ps1 only for its release. Only T-0034 is
 still in progress.
 See [tasks/INDEX.md](../tasks/INDEX.md) for T-0034 and T-0037; the SignPath application is postponed
