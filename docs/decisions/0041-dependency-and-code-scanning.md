@@ -33,3 +33,9 @@ movable tags.
 
 Dependabot pull requests are proposals: each is checked, and a change to a fingerprinted input still needs
 a version bump before release. Security updates arrive as they are published, independent of the schedule.
+
+## Update, 2026-12-02
+
+T-0049 moves `tray-icon` to 0.27 and `muda` to 0.22, which bring `gtk` 0.19 and `glib` 0.22.11. The advisory
+is fixed from `glib` 0.20.0, so the reason to dismiss its alert is gone once `main` with this change is
+pushed. `glib` is still not built for Windows.

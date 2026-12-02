@@ -12,7 +12,10 @@ use attention_focus::{
 };
 use eframe::egui;
 use std::{
-    sync::mpsc::{self, Receiver, SyncSender},
+    sync::{
+        Arc,
+        mpsc::{self, Receiver, SyncSender},
+    },
     time::{Duration, Instant},
 };
 use tray_icon::{
@@ -192,7 +195,7 @@ impl Desktop {
         let show_id = show.id().clone();
         let toggle_id = toggle.id().clone();
         let exit_id = exit.id().clone();
-        MenuEvent::set_event_handler(Some(move |event: MenuEvent| {
+        MenuEvent::set_event_handler(Some(Arc::new(move |event: MenuEvent| {
             let action = if event.id == show_id {
                 Some(Action::Show)
             } else if event.id == toggle_id {
@@ -206,7 +209,7 @@ impl Desktop {
                 let _ = menu_sender.send(action);
                 ctx.request_repaint();
             }
-        }));
+        })));
         let tray_sender = sender.clone();
         let ctx = context.egui_ctx.clone();
         TrayIconEvent::set_event_handler(Some(move |event: TrayIconEvent| {
