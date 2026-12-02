@@ -33,4 +33,4 @@ largest, it covered the hours on the axis. Seen in the Development window while 
 ## Handoff
 
 Not checked: the chart in the real window after the fix; the test uses the real text layout. 0.26.7 also
-holds T-0048 to T-0050. 0.26.6 was built with those three and never published.
+holds T-0048 to T-0050 and was published on 2026-12-02. 0.26.6 was built with those three and never published.

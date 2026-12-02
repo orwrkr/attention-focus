@@ -54,7 +54,7 @@ license notices.
 
 Pushed to `main` on 2026-12-02 with T-0050; CI and CodeQL passed there. Dependabot closed #10 and #11, and
 #12 was closed with a note. Dependabot lists no open alert, and the `glib` alert stays dismissed.
-0.26.6 is still not built.
+Both are in 0.26.7, published on 2026-12-02; 0.26.6 was built and never published.
 
 Not checked: the CPU use of the earlier version for comparison, and a tray icon shown on the taskbar
 rather than in the overflow area.

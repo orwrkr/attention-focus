@@ -5,8 +5,9 @@ Updated: 2026-12-02. History lives in Git and the task cards, and decisions in t
 ## Current state
 
 A local Windows tray application in Rust, using egui/eframe, tray-icon and bundled SQLite.
-Current release: 0.26.5 (2026-11-09), with T-0046 and T-0047; 0.26.3 was the first published
-release (2026-11-06). 0.26.4 was built with T-0046 alone and never published. The owner runs 0.26.5
+Current release: 0.26.7 (2026-12-02), with T-0048 to T-0051. 0.26.5 (2026-11-09) held T-0046 and T-0047;
+0.26.3 was the first published release (2026-11-06). 0.26.4, built with T-0046 alone, and 0.26.6, built
+with T-0048 to T-0050, were never published. The owner runs 0.26.5
 as Production since 2026-11-09; 0.26.3 upgraded the real history to schema five, and 0.26.5
 switched it to the write-ahead log, confirmed from the file header. The application owns its
 project and task list (ADR-0031); MetaPlan is gone, apart from the conversion of older history in
@@ -56,7 +57,8 @@ build. `v0.24.1` was the first release build. Its draft and the `v0.24.2` draft 
 The `v0.25.2`, `v0.26.1` and `v0.26.2` drafts were deleted as well; their tags remain. `v0.26.3`
 was verified and published, unsigned. `v0.26.5` was verified the same way, its draft's hashes,
 version and source fingerprint matching the local build, and published unsigned as the latest
-release with a section on its changes. 0.26.0 and 0.26.4 were built but never tagged.
+release with a section on its changes. `v0.26.7` was checked and published unsigned in the same way on
+2026-12-02, at tag commit `ee6c30d`. 0.26.0, 0.26.4 and 0.26.6 were built but never tagged.
 
 The ignored `local/` directory holds useful context that does not belong in a public repository:
 machine notes, prepared application answers, helper tools and retired logs. Clones do not have
@@ -92,11 +94,10 @@ do not change the Windows app mode.
 
 ## Exact next step
 
-0.26.7 holds T-0048 to T-0051 and is built and verified locally; its tag `v0.26.7` starts the draft that
-is checked and published at the owner's instruction (2026-12-02). 0.26.6 was built and never published.
-The owner upgrades Production from 0.26.5. See [tasks/INDEX.md](../tasks/INDEX.md) for T-0034 and
-T-0037; the SignPath application is postponed by the owner (2026-11-06). Research compatibility before
-any further migration.
+0.26.7 is published, and the owner upgrades Production from 0.26.5. The next change to a production input
+starts 0.26.8, built through scripts/build.ps1 only for its release. See [tasks/INDEX.md](../tasks/INDEX.md)
+for T-0034 and T-0037; the SignPath application is postponed by the owner (2026-11-06). Research
+compatibility before any further migration.
 
 Keep one primary task active. Publish only through scripts/build.ps1, preserving the canonical
 EXE path; a locked output must fail without alternate copies. Every shipped change requires
