@@ -53,6 +53,7 @@
 | [T-0049](T-0049-rusqlite-and-tray-icon.md) | done | Update rusqlite and tray-icon | T-0048 |
 | [T-0050](T-0050-jiff-1.md) | done | Move to Jiff 1.0 | T-0049 |
 | [T-0051](T-0051-by-day-total-label.md) | done | Keep the Largest Total Off the Axis Labels | T-0036 |
+| [T-0052](T-0052-window-restore-after-update.md) | backlog | Restore the Window Position and Size After an Update | T-0006; T-0022; T-0023 |
 
 Task template: `templates/TASK.md` from the repository root.
 
