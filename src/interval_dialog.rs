@@ -115,7 +115,7 @@ impl Boundary {
         let zone = TimeZone::get(timezone).unwrap_or_else(|_| TimeZone::system());
         let local = Timestamp::from_millisecond(ms)
             .expect("Report timestamp is valid")
-            .to_zoned(zone);
+            .to_zoned_datetime(zone);
         let date = local.date().to_string();
         let time = if local.second() == 0 && local.millisecond() == 0 {
             local.strftime("%H:%M").to_string()
@@ -483,7 +483,7 @@ impl DeleteConfirmation {
                         let format = |ms| {
                             Timestamp::from_millisecond(ms)
                                 .expect("Report timestamp is valid")
-                                .to_zoned(zone.clone())
+                                .to_zoned_datetime(zone.clone())
                                 .strftime("%Y-%m-%d %H:%M:%S %:z")
                                 .to_string()
                         };

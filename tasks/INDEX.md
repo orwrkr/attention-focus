@@ -51,6 +51,7 @@
 | [T-0047](T-0047-journal-mode.md) | done | Commit Latency and the SQLite Journal Mode | T-0046; the owner's decision |
 | [T-0048](T-0048-drop-pypdf.md) | done | Drop pypdf From the PDF Tools | T-0045 |
 | [T-0049](T-0049-rusqlite-and-tray-icon.md) | done | Update rusqlite and tray-icon | T-0048 |
+| [T-0050](T-0050-jiff-1.md) | done | Move to Jiff 1.0 | T-0049 |
 
 Task template: `templates/TASK.md` from the repository root.
 

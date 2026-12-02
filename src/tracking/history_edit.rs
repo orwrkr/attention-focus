@@ -70,7 +70,7 @@ impl Store {
                 let zone = TimeZone::get(&edit.timezone).unwrap_or_else(|_| TimeZone::system());
                 let format = |ms| -> Result<String> {
                     Ok(Timestamp::from_millisecond(ms)?
-                        .to_zoned(zone.clone())
+                        .to_zoned_datetime(zone.clone())
                         .strftime("%Y-%m-%d %H:%M:%S %:z")
                         .to_string())
                 };

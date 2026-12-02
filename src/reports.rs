@@ -32,7 +32,7 @@ impl Request {
     /// Whole local days ending with the date of `now` in the selected time zone.
     pub fn recent_at(days: usize, timezone: &str, now: Timestamp) -> Result<Self> {
         let zone = TimeZone::get(timezone)?;
-        let today = now.to_zoned(zone).date();
+        let today = now.to_zoned_datetime(zone).date();
         let mut first = today;
         for _ in 1..days {
             first = first.yesterday()?;
@@ -75,12 +75,12 @@ impl Request {
 pub(crate) fn next_day_start(after_ms: i64, zone: &TimeZone) -> Option<i64> {
     let today = Timestamp::from_millisecond(after_ms)
         .ok()?
-        .to_zoned(zone.clone())
+        .to_zoned_datetime(zone.clone())
         .date();
     let next = today
         .tomorrow()
         .ok()?
-        .to_zoned(zone.clone())
+        .to_zoned_datetime(zone.clone())
         .ok()?
         .start_of_day()
         .ok()?
@@ -111,12 +111,12 @@ fn minute_boundary(mut date: Date, minute: u16, zone: &TimeZone) -> Result<i64> 
     }
     if minute == 0 || minute == 1440 {
         return Ok(date
-            .to_zoned(zone.clone())?
+            .to_zoned_datetime(zone.clone())?
             .start_of_day()?
             .timestamp()
             .as_millisecond());
     }
-    zone.to_ambiguous_zoned(date.at((minute / 60) as i8, (minute % 60) as i8, 0, 0))
+    zone.to_ambiguous_zoned_datetime(date.at((minute / 60) as i8, (minute % 60) as i8, 0, 0))
         .unambiguous()
         .map(|zoned| zoned.timestamp().as_millisecond())
         .map_err(|_| {
@@ -161,12 +161,15 @@ pub fn local_moment(date: &str, time: &str, allow_end: bool, timezone: &str) -> 
     } else {
         (date, minute)
     };
-    zone.to_ambiguous_zoned(date.at((minute / 60) as i8, (minute % 60) as i8, second as i8, 0))
-        .unambiguous()
-        .map(|z| z.timestamp().as_millisecond())
-        .map_err(|_| {
-            std::io::Error::other(crate::i18n::message("errors.time_ambiguous", &[])).into()
-        })
+    zone.to_ambiguous_zoned_datetime(date.at(
+        (minute / 60) as i8,
+        (minute % 60) as i8,
+        second as i8,
+        0,
+    ))
+    .unambiguous()
+    .map(|z| z.timestamp().as_millisecond())
+    .map_err(|_| std::io::Error::other(crate::i18n::message("errors.time_ambiguous", &[])).into())
 }
 #[derive(Clone, Debug)]
 pub struct Day {
@@ -203,12 +206,12 @@ impl Range {
             }
             let next = date.tomorrow()?;
             let day_start = date
-                .to_zoned(zone.clone())?
+                .to_zoned_datetime(zone.clone())?
                 .start_of_day()?
                 .timestamp()
                 .as_millisecond();
             let day_end = next
-                .to_zoned(zone.clone())?
+                .to_zoned_datetime(zone.clone())?
                 .start_of_day()?
                 .timestamp()
                 .as_millisecond();
@@ -233,7 +236,7 @@ impl Range {
         let Ok(time) = Timestamp::from_millisecond(ms) else {
             return 0.0;
         };
-        let local = time.to_zoned(self.zone.clone());
+        let local = time.to_zoned_datetime(self.zone.clone());
         f32::from(local.hour()) * 60.0
             + f32::from(local.minute())
             + f32::from(local.second()) / 60.0
@@ -246,7 +249,7 @@ impl Range {
             let Ok(time) = Timestamp::from_millisecond(at) else {
                 return;
             };
-            let local = time.to_zoned(self.zone.clone());
+            let local = time.to_zoned_datetime(self.zone.clone());
             let into_hour = i64::from(local.minute()) * 60_000
                 + i64::from(local.second()) * 1000
                 + i64::from(local.millisecond());
@@ -260,7 +263,7 @@ impl Range {
     pub fn format_time(&self, ms: i64) -> String {
         Timestamp::from_millisecond(ms)
             .map(|t| {
-                t.to_zoned(self.zone.clone())
+                t.to_zoned_datetime(self.zone.clone())
                     .strftime("%Y-%m-%d %H:%M:%S %:z")
                     .to_string()
             })

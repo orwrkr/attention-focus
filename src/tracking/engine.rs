@@ -74,16 +74,16 @@ impl Engine {
         }
         let daily = (|| -> Result<(u64, u64)> {
             let day = jiff::Timestamp::from_millisecond(now.wall_ms)?
-                .to_zoned(zone.clone())
+                .to_zoned_datetime(zone.clone())
                 .date();
             let begin = day
-                .to_zoned(zone.clone())?
+                .to_zoned_datetime(zone.clone())?
                 .start_of_day()?
                 .timestamp()
                 .as_millisecond();
             let end = day
                 .tomorrow()?
-                .to_zoned(zone)?
+                .to_zoned_datetime(zone)?
                 .start_of_day()?
                 .timestamp()
                 .as_millisecond();

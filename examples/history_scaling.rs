@@ -101,7 +101,7 @@ fn period(last: i64, days: i64) -> reports::Request {
     let date = |ms: i64| {
         Timestamp::from_millisecond(ms)
             .unwrap()
-            .to_zoned(TimeZone::UTC)
+            .to_zoned_datetime(TimeZone::UTC)
             .date()
             .to_string()
     };

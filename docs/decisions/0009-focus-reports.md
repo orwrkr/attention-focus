@@ -34,6 +34,12 @@ MetaPlan or recursively add project relationships.
 
 ## Sources reviewed
 
-- [Jiff civil dates](https://docs.rs/jiff/latest/jiff/civil/struct.Date.html)
-- [Jiff timezone ambiguity handling](https://docs.rs/jiff/latest/jiff/civil/struct.DateTime.html#method.to_zoned)
-- [Jiff day boundaries](https://docs.rs/jiff/latest/jiff/struct.Zoned.html#method.start_of_day)
+- [Jiff civil dates](https://docs.rs/jiff/0.2.39/jiff/civil/struct.Date.html)
+- [Jiff timezone ambiguity handling](https://docs.rs/jiff/0.2.39/jiff/civil/struct.DateTime.html#method.to_zoned)
+- [Jiff day boundaries](https://docs.rs/jiff/0.2.39/jiff/struct.Zoned.html#method.start_of_day)
+
+## Update, 2026-12-02
+
+T-0050 moves to Jiff 1.0, where `Zoned` is `ZonedDateTime` and `to_zoned` is `to_zoned_datetime`. The
+links above show the 0.2 names. Day starts, ambiguous times and formatting did not change; T-0050
+records the comparison.

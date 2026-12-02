@@ -1260,12 +1260,12 @@ fn day_starts_follow_local_calendar_through_dst_gaps_and_skipped_dates() {
         for row in &stored {
             let first = jiff::Timestamp::from_millisecond(row.start)
                 .unwrap()
-                .to_zoned(tz.clone())
+                .to_zoned_datetime(tz.clone())
                 .date();
             if let Some(end) = row.end {
                 let last = jiff::Timestamp::from_millisecond(end - 1)
                     .unwrap()
-                    .to_zoned(tz.clone())
+                    .to_zoned_datetime(tz.clone())
                     .date();
                 assert_eq!(first, last, "an interval spans a local date: {zone}");
             }

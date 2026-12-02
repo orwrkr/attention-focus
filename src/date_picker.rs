@@ -50,7 +50,7 @@ impl Calendar {
                     let month = self.month.get_or_insert_with(|| {
                         first(selected.unwrap_or_else(|| {
                             let zone = TimeZone::get(timezone).unwrap_or(TimeZone::UTC);
-                            Timestamp::now().to_zoned(zone).date()
+                            Timestamp::now().to_zoned_datetime(zone).date()
                         }))
                     });
                     ui.horizontal(|ui| {
