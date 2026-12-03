@@ -255,20 +255,20 @@ impl Store {
                 [text],
             )?;
         }
-        let running: Option<String> = tx
-            .query_row(
-                "SELECT activity FROM focus_sessions WHERE state='running'",
-                [],
-                |r| r.get(0),
-            )
-            .optional()?;
-        if let Some(running) = running
-            && let Some(text) = retitled(&running, id, &title)?
-        {
-            tx.execute(
-                "UPDATE focus_sessions SET activity=?1 WHERE state='running'",
-                [text],
-            )?;
+        // With parallel tracking, several running intervals can name the project.
+        let running: Vec<(i64, String)> = {
+            let mut statement =
+                tx.prepare("SELECT id,activity FROM focus_sessions WHERE state='running'")?;
+            let rows = statement.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            rows.collect::<std::result::Result<_, _>>()?
+        };
+        for (session, running) in running {
+            if let Some(text) = retitled(&running, id, &title)? {
+                tx.execute(
+                    "UPDATE focus_sessions SET activity=?1 WHERE id=?2",
+                    params![text, session],
+                )?;
+            }
         }
         tx.commit()?;
         Ok(())

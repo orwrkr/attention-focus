@@ -1,6 +1,6 @@
 # T-0054: Parallel Tracking: Covered-Time Totals
 
-Status: backlog.
+Status: ready.
 Dependencies: T-0053.
 
 ## Goal

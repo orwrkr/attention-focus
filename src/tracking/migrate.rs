@@ -5,7 +5,7 @@ use rusqlite::{Connection, Transaction, params};
 use serde::{Deserialize, Serialize};
 use std::{collections::HashMap, path::Path, time::Duration};
 
-pub(super) const SCHEMA_VERSION: i64 = 5;
+pub(super) const SCHEMA_VERSION: i64 = 6;
 
 /// Project identity before schema four: source ID, source path and source folder name.
 pub type LegacyProject = (i64, String, String);
@@ -256,6 +256,25 @@ pub(super) fn upgrade(connection: &mut Connection, path: &Path) -> Result<()> {
             before TEXT,
             after TEXT
         ); PRAGMA user_version=5;",
+        )?;
+        tx.commit()?;
+    }
+    if version < 6 {
+        if version == 5 {
+            backup_before_upgrade(connection, path, "focus-before-v6-")?;
+        }
+        // Parallel tracking (ADR-0045): one running row per project and task pair instead of
+        // one running row. `json_quote` turns a missing project or task into the text `null`,
+        // which no real key produces, because SQLite treats NULL values as distinct in an index.
+        let tx = connection.transaction()?;
+        tx.execute_batch(
+            "ALTER TABLE focus_preferences ADD COLUMN parallel INTEGER NOT NULL DEFAULT 0 CHECK(parallel IN (0,1));
+            DROP INDEX IF EXISTS one_running;
+            CREATE UNIQUE INDEX one_running_activity ON focus_sessions(
+                json_quote(json_extract(activity,'$.project.id')),
+                json_quote(json_extract(activity,'$.project.task'))
+            ) WHERE state='running';
+            PRAGMA user_version=6;",
         )?;
         tx.commit()?;
     }

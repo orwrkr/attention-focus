@@ -1,6 +1,7 @@
 //! Durable history: sessions, selection, preferences and recent use.
 use super::{
-    Activity, ChangeMode, Moment, RecentUse, Result, Snapshot, bounded, migrate, now_ms, reject,
+    Activity, ChangeMode, Moment, RecentUse, Result, Snapshot, Track, bounded, migrate, now_ms,
+    reject,
 };
 use crate::reports;
 use rusqlite::{Connection, OptionalExtension, params};
@@ -13,6 +14,8 @@ use std::{cell::RefCell, collections::HashSet, path::Path, time::Duration};
 pub(super) const REPORT_ROWS: &str = "SELECT id,started_ms,COALESCE(ended_ms,?3),elapsed_ms,state,activity,COALESCE(end_reason,''),checkpoint_ms FROM focus_sessions WHERE ended_ms>=?1 AND started_ms<?2 \
     UNION ALL SELECT id,started_ms,COALESCE(ended_ms,?3),elapsed_ms,state,activity,COALESCE(end_reason,''),checkpoint_ms FROM focus_sessions WHERE ended_ms IS NULL AND started_ms<?2";
 const REVIEW: &str = "SELECT EXISTS(SELECT 1 FROM focus_sessions WHERE state='interrupted')";
+/// Whether a running interval records project ?1 and task ?2; `IS` also matches a missing one.
+const ACTIVITY_RUNNING: &str = "SELECT EXISTS(SELECT 1 FROM focus_sessions WHERE state='running' AND json_extract(activity,'$.project.id') IS ?1 AND json_extract(activity,'$.project.task') IS ?2)";
 
 /// Project and task keys recorded in at least one session.
 pub(super) type Usage = HashSet<(i64, Option<String>)>;
@@ -91,28 +94,40 @@ impl Store {
             |r| r.get(0),
         )?)
     }
-    /// Close the running interval at a day start and continue its activity from there.
-    /// The continuation stays durable up to `now`, like any other checkpoint.
+    pub(super) fn parallel(&self) -> Result<bool> {
+        Ok(self.connection.query_row(
+            "SELECT parallel FROM focus_preferences WHERE singleton=1",
+            [],
+            |r| r.get(0),
+        )?)
+    }
+    /// Close running intervals at a day start and continue each activity from there, all in one
+    /// transaction. Each part holds an interval's ID, its time up to the boundary and its time
+    /// since; the continuations stay durable up to `now`, like any other checkpoint. Returns the
+    /// continuations' IDs in the order of the parts.
     pub(super) fn split_day(
         &mut self,
         boundary: i64,
-        closed: u64,
         now: i64,
-        running: u64,
-    ) -> Result<()> {
+        parts: &[(i64, u64, u64)],
+    ) -> Result<Vec<i64>> {
         let tx = self.connection.transaction()?;
-        let activity: String = tx
-            .query_row(
-                "SELECT activity FROM focus_sessions WHERE state='running' AND started_ms<?1",
-                [boundary],
-                |r| r.get(0),
-            )
-            .optional()?
-            .ok_or_else(|| reject("errors.no_interval_crosses_day"))?;
-        tx.execute("UPDATE focus_sessions SET state='stopped', ended_ms=?1, checkpoint_ms=?1, elapsed_ms=?2, end_reason='day_boundary' WHERE state='running'", params![boundary, bounded(closed)])?;
-        tx.execute("INSERT INTO focus_sessions(started_ms,checkpoint_ms,elapsed_ms,state,activity) VALUES(?1,?2,?3,'running',?4)", params![boundary, now, bounded(running), activity])?;
+        let mut continued = Vec::with_capacity(parts.len());
+        for &(id, closed, running) in parts {
+            let activity: String = tx
+                .query_row(
+                    "SELECT activity FROM focus_sessions WHERE id=?1 AND state='running' AND started_ms<?2",
+                    params![id, boundary],
+                    |r| r.get(0),
+                )
+                .optional()?
+                .ok_or_else(|| reject("errors.no_interval_crosses_day"))?;
+            tx.execute("UPDATE focus_sessions SET state='stopped', ended_ms=?2, checkpoint_ms=?2, elapsed_ms=?3, end_reason='day_boundary' WHERE id=?1", params![id, boundary, bounded(closed)])?;
+            tx.execute("INSERT INTO focus_sessions(started_ms,checkpoint_ms,elapsed_ms,state,activity) VALUES(?1,?2,?3,'running',?4)", params![boundary, now, bounded(running), activity])?;
+            continued.push(tx.last_insert_rowid());
+        }
         tx.commit()?;
-        Ok(())
+        Ok(continued)
     }
     pub(super) fn remember(connection: &Connection, activity: &Activity) -> Result<()> {
         activity.validate()?;
@@ -137,12 +152,15 @@ impl Store {
         tx.commit()?;
         Ok(())
     }
+    /// Start an activity and return its row. `switching` closes the one running interval at the
+    /// same boundary. Without parallel tracking nothing else may run; with it, the same project
+    /// and task may not run twice.
     pub(super) fn begin(
         &mut self,
         now: i64,
         activity: &Activity,
         switching: Option<u64>,
-    ) -> Result<()> {
+    ) -> Result<i64> {
         activity.validate()?;
         let text = serde_json::to_string(activity)?;
         let tx = self.connection.transaction()?;
@@ -161,7 +179,20 @@ impl Store {
                 return Err(reject("errors.no_session_switch").into());
             }
         }
+        let key = activity.key();
+        let (parallel, same, any): (bool, bool, bool) = tx.query_row(
+            &format!("SELECT (SELECT parallel FROM focus_preferences WHERE singleton=1), ({ACTIVITY_RUNNING}), EXISTS(SELECT 1 FROM focus_sessions WHERE state='running')"),
+            params![key.project, key.task],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )?;
+        if any && !parallel {
+            return Err(reject("errors.already_running").into());
+        }
+        if same {
+            return Err(reject("errors.activity_running").into());
+        }
         tx.execute("INSERT INTO focus_sessions(started_ms,checkpoint_ms,state,activity) VALUES(?1,?1,'running',?2)", params![now, text])?;
+        let id = tx.last_insert_rowid();
         tx.execute(
             "UPDATE focus_selection SET activity=?1 WHERE singleton=1",
             [text],
@@ -171,22 +202,31 @@ impl Store {
         if let (Some(usage), Some(project)) = (self.usage.get_mut(), &activity.project) {
             usage.insert((project.id, project.task.clone()));
         }
-        Ok(())
+        Ok(id)
     }
-    pub(super) fn finish(&mut self, now: i64, elapsed: u64, reason: &str) -> Result<()> {
+    /// Stop running intervals in one transaction. Each stop holds an interval's ID, its end and
+    /// its elapsed time; if any of them is no longer running, none is stopped.
+    pub(super) fn finish(&mut self, stops: &[(i64, i64, u64)], reason: &str) -> Result<()> {
         let tx = self.connection.transaction()?;
-        let changed = tx.execute("UPDATE focus_sessions SET state='stopped', ended_ms=?1, checkpoint_ms=?1, elapsed_ms=?2, end_reason=?3 WHERE state='running' AND started_ms<=?1", params![now, bounded(elapsed), reason])?;
-        if changed != 1 {
-            return Err(reject("errors.no_session_stop").into());
+        for &(id, end, elapsed) in stops {
+            let changed = tx.execute("UPDATE focus_sessions SET state='stopped', ended_ms=?2, checkpoint_ms=?2, elapsed_ms=?3, end_reason=?4 WHERE id=?1 AND state='running' AND started_ms<=?2", params![id, end, bounded(elapsed), reason])?;
+            if changed != 1 {
+                return Err(reject("errors.no_session_stop").into());
+            }
         }
         tx.commit()?;
         Ok(())
     }
-    pub(super) fn checkpoint(&self, now: i64, elapsed: u64) -> Result<()> {
-        self.connection.execute(
-            "UPDATE focus_sessions SET checkpoint_ms=?1, elapsed_ms=?2 WHERE state='running'",
-            params![now, bounded(elapsed)],
-        )?;
+    /// Record the elapsed time of each running interval, given by ID, as of `now`.
+    pub(super) fn checkpoint(&mut self, now: i64, parts: &[(i64, u64)]) -> Result<()> {
+        let tx = self.connection.transaction()?;
+        for &(id, elapsed) in parts {
+            tx.execute(
+                "UPDATE focus_sessions SET checkpoint_ms=?1, elapsed_ms=?2 WHERE id=?3 AND state='running'",
+                params![now, bounded(elapsed), id],
+            )?;
+        }
+        tx.commit()?;
         Ok(())
     }
     pub(super) fn interrupt(&self, reason: &str) -> Result<()> {
@@ -214,14 +254,27 @@ impl Store {
                 order,
             });
         }
-        let active: Option<(i64, i64)> = self
-            .connection
-            .query_row(
-                "SELECT elapsed_ms,started_ms FROM focus_sessions WHERE state='running'",
-                [],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
-            .optional()?;
+        let mut tracks = Vec::new();
+        let mut statement = self.connection.prepare(
+            "SELECT id,started_ms,elapsed_ms,activity FROM focus_sessions WHERE state='running' ORDER BY started_ms,id",
+        )?;
+        let rows = statement.query_map([], |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, i64>(1)?,
+                r.get::<_, i64>(2)?,
+                r.get::<_, String>(3)?,
+            ))
+        })?;
+        for row in rows {
+            let (id, start_ms, elapsed, activity) = row?;
+            tracks.push(Track {
+                id,
+                start_ms,
+                elapsed_ms: elapsed.max(0) as u64,
+                activity: serde_json::from_str(&activity)?,
+            });
+        }
         // One pass over the history for both the saved totals and pending review.
         let (total, count, review): (i64, i64, bool) = self.connection.query_row(
             "SELECT COALESCE(SUM(elapsed_ms) FILTER (WHERE state='stopped'),0), COUNT(*) FILTER (WHERE state='stopped'), COALESCE(MAX(state='interrupted'),0) FROM focus_sessions",
@@ -229,9 +282,10 @@ impl Store {
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )?;
         Ok(Snapshot {
-            running: active.is_some(),
-            active_start_ms: active.map(|a| a.1),
-            elapsed_ms: active.map_or(0, |a| a.0).max(0) as u64,
+            running: !tracks.is_empty(),
+            active_start_ms: tracks.first().map(|t| t.start_ms),
+            elapsed_ms: tracks.last().map_or(0, |t| t.elapsed_ms),
+            tracks,
             total_ms: total.max(0) as u64,
             daily_project_ms: None,
             daily_all_ms: None,
@@ -240,28 +294,31 @@ impl Store {
             activity: self.selected()?,
             change_mode: self.change_mode()?,
             split_on_day: self.split_on_day()?,
+            parallel: self.parallel()?,
             recent,
             projects: self.catalog()?,
             legacy_projects: migrate::legacy_projects(&self.connection)?,
         })
     }
 
+    /// `live` holds the elapsed time of each running interval, by ID, as of `now`.
     pub(super) fn report(
         &self,
         request: &reports::Request,
         now: Moment,
-        active_ms: u64,
+        live: &[(i64, u64)],
     ) -> Result<reports::Report> {
-        let (range, records) = self.report_records(request, now, Some(active_ms))?;
+        let (range, records) = self.report_records(request, now, Some(live))?;
         let mut report = reports::compute(range, records, now.wall_ms);
         report.use_current_titles(&self.current_titles()?);
         Ok(report)
     }
+    /// Without `live`, as for an export, a running interval counts up to its last checkpoint.
     pub(super) fn report_records(
         &self,
         request: &reports::Request,
         now: Moment,
-        active_ms: Option<u64>,
+        live: Option<&[(i64, u64)]>,
     ) -> Result<(reports::Range, Vec<reports::Record>)> {
         let range = reports::Range::new(request)?;
         let mut statement = self.connection.prepare(REPORT_ROWS)?;
@@ -282,7 +339,7 @@ impl Store {
         raw.sort_unstable_by_key(|row| row.0);
         drop(statement);
         // Release the export snapshot's read lock before JSON decoding or output formatting.
-        if active_ms.is_none() {
+        if live.is_none() {
             self.connection.execute_batch("COMMIT")?;
         }
         let mut records = Vec::new();
@@ -295,18 +352,18 @@ impl Store {
             };
             let activity: Activity = serde_json::from_str(&activity)?;
             activity.validate()?;
-            if state == reports::State::Running && active_ms.is_none() {
+            if state == reports::State::Running && live.is_none() {
                 end_ms = checkpoint;
             }
+            let live_ms = live
+                .filter(|_| state == reports::State::Running)
+                .and_then(|live| live.iter().find(|(running, _)| *running == id))
+                .map(|&(_, ms)| ms);
             records.push(reports::Record {
                 id,
                 start_ms,
                 end_ms,
-                elapsed_ms: if state == reports::State::Running {
-                    active_ms.unwrap_or(elapsed.max(0) as u64)
-                } else {
-                    elapsed.max(0) as u64
-                },
+                elapsed_ms: live_ms.unwrap_or(elapsed.max(0) as u64),
                 state,
                 activity,
                 reason,

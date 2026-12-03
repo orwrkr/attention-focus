@@ -11,6 +11,36 @@ use worker::command_moment;
 /// limit only stops a hang, and a busy CI runner once needed more than five seconds to open the store.
 const WORKER_WAIT: Duration = Duration::from_secs(60);
 
+mod parallel;
+
+/// A report as the worker asks for one, with `ms` as the elapsed time of the running interval.
+trait ReportOne {
+    fn report_one(
+        &self,
+        request: &reports::Request,
+        now: Moment,
+        ms: u64,
+    ) -> Result<reports::Report>;
+}
+impl ReportOne for Store {
+    fn report_one(
+        &self,
+        request: &reports::Request,
+        now: Moment,
+        ms: u64,
+    ) -> Result<reports::Report> {
+        let live: Vec<_> = self.snapshot()?.tracks.iter().map(|t| (t.id, ms)).collect();
+        self.report(request, now, &live)
+    }
+}
+
+/// Turns a fresh history into exactly what schema five created: one running row at most, and
+/// no parallel tracking preference.
+const SCHEMA_FIVE: &str = "DROP INDEX one_running_activity;
+    CREATE UNIQUE INDEX one_running ON focus_sessions((1)) WHERE state='running';
+    ALTER TABLE focus_preferences DROP COLUMN parallel;
+    PRAGMA user_version=5;";
+
 mod history_correction {
     use super::*;
     use rusqlite::params;
@@ -86,7 +116,9 @@ mod history_correction {
             let before = history(&store);
             store
                 .connection
-                .execute_batch("DROP TABLE focus_session_edits; PRAGMA user_version=4;")
+                .execute_batch(&format!(
+                    "{SCHEMA_FIVE} DROP TABLE focus_session_edits; PRAGMA user_version=4;"
+                ))
                 .unwrap();
             if fail {
                 store
@@ -113,7 +145,7 @@ mod history_correction {
                         .connection
                         .query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
                         .unwrap(),
-                    5
+                    SCHEMA_VERSION
                 );
                 assert!(audit(&store).is_empty());
                 drop(store);
@@ -133,7 +165,7 @@ mod history_correction {
         }
     }
     #[test]
-    fn every_older_numbered_schema_reaches_five_and_fresh_history_needs_no_backup() {
+    fn every_older_numbered_schema_reaches_the_newest_and_fresh_history_needs_no_backup() {
         for version in 1..=3 {
             let dir = tempfile::tempdir().unwrap();
             let path = dir.path().join("focus.sqlite3");
@@ -154,7 +186,7 @@ mod history_correction {
                     .connection
                     .query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
                     .unwrap(),
-                5
+                SCHEMA_VERSION
             );
             assert_eq!(store.snapshot().unwrap().total_ms, 100);
             assert!(audit(&store).is_empty());
@@ -588,7 +620,7 @@ mod history_correction {
                 clock.moment(midnight + 1000),
             )
             .unwrap();
-        let started = engine.started.unwrap();
+        let started = engine.started().unwrap();
         engine
             .apply(
                 Some(Command::SaveInterval(edit(
@@ -599,8 +631,8 @@ mod history_correction {
                 clock.moment(midnight + 2000),
             )
             .unwrap();
-        assert_eq!(engine.started.unwrap().wall_ms, started.wall_ms);
-        assert_eq!(engine.started.unwrap().mono_ms, started.mono_ms);
+        assert_eq!(engine.started().unwrap().wall_ms, started.wall_ms);
+        assert_eq!(engine.started().unwrap().mono_ms, started.mono_ms);
         engine
             .apply(Some(Command::Stop), clock.moment(midnight + 2000))
             .unwrap();
@@ -618,7 +650,7 @@ mod history_correction {
         request.through = "2026-10-27".into();
         let report = engine
             .store
-            .report(&request, clock.moment(midnight + 3000), 0)
+            .report_one(&request, clock.moment(midnight + 3000), 0)
             .unwrap();
         assert_eq!(report.range.days[0].saved_ms, 10000);
         assert_eq!(report.range.days[1].saved_ms, 1500);
@@ -1125,7 +1157,7 @@ fn disabling_the_split_keeps_one_interval_and_the_same_daily_totals() {
         );
         let running = engine
             .store
-            .report(&whole_day("2026-10-27", "UTC"), clock.moment(stop), {
+            .report_one(&whole_day("2026-10-27", "UTC"), clock.moment(stop), {
                 engine.snapshot(clock.moment(stop)).unwrap().elapsed_ms
             })
             .unwrap();
@@ -1138,7 +1170,7 @@ fn disabling_the_split_keeps_one_interval_and_the_same_daily_totals() {
         let report = |date: &str| {
             engine
                 .store
-                .report(&whole_day(date, "UTC"), clock.moment(stop), 0)
+                .report_one(&whole_day(date, "UTC"), clock.moment(stop), 0)
                 .unwrap()
                 .saved_ms
         };
@@ -1292,7 +1324,7 @@ fn failed_split_keeps_the_interval_and_retries_while_commands_still_work() {
         "the failed split must roll back completely"
     );
     assert_eq!(stored[0].state, "running");
-    assert_eq!(engine.started.unwrap().wall_ms, start);
+    assert_eq!(engine.started().unwrap().wall_ms, start);
     // Checkpoints continue while the split keeps failing.
     assert!(engine.apply(None, clock.moment(midnight + 5_000)).is_err());
     assert_eq!(rows(&engine)[0].elapsed, 10_000);
@@ -1321,7 +1353,7 @@ fn failed_split_keeps_the_interval_and_retries_while_commands_still_work() {
     assert_eq!(
         engine
             .store
-            .report(&request, now, elapsed)
+            .report_one(&request, now, elapsed)
             .unwrap()
             .running_ms,
         5_500
@@ -1471,7 +1503,7 @@ fn interval_inside_a_clock_correction_still_counts_everywhere() {
     assert_eq!(state.daily_all_ms, Some(1_500));
     let report = engine
         .store
-        .report(
+        .report_one(
             &request,
             engine.on_timeline(corrected(1_500)),
             state.elapsed_ms,
@@ -1486,7 +1518,10 @@ fn interval_inside_a_clock_correction_still_counts_everywhere() {
         (stored[0].start, stored[0].end, stored[0].elapsed),
         (at(0).wall_ms, Some(at(2_000).wall_ms), 2_000)
     );
-    let report = engine.store.report(&request, corrected(2_000), 0).unwrap();
+    let report = engine
+        .store
+        .report_one(&request, corrected(2_000), 0)
+        .unwrap();
     assert!(report.diagnostics.is_empty(), "the session is not excluded");
     assert_eq!(report.saved_ms, 2_000);
     let state = engine.snapshot(corrected(2_000)).unwrap();
@@ -1586,7 +1621,7 @@ fn today_counters_match_reports_in_the_same_zone_across_midnight() {
         let state = engine.snapshot(now).unwrap();
         let report = engine
             .store
-            .report(&whole_day(today, "UTC"), now, state.elapsed_ms)
+            .report_one(&whole_day(today, "UTC"), now, state.elapsed_ms)
             .unwrap();
         assert_eq!(
             state.daily_all_ms,
@@ -1599,13 +1634,13 @@ fn today_counters_match_reports_in_the_same_zone_across_midnight() {
     let state = engine.snapshot(now).unwrap();
     let report = engine
         .store
-        .report(&whole_day("2026-10-27", "UTC"), now, 0)
+        .report_one(&whole_day("2026-10-27", "UTC"), now, 0)
         .unwrap();
     assert_eq!(state.daily_all_ms, Some(report.saved_ms));
     assert_eq!(report.saved_ms, 25_000);
     let earlier = engine
         .store
-        .report(&whole_day("2026-10-26", "UTC"), now, 0)
+        .report_one(&whole_day("2026-10-26", "UTC"), now, 0)
         .unwrap();
     assert_eq!(earlier.saved_ms, 40_000);
     assert_eq!(state.total_ms, 65_000);
@@ -1884,7 +1919,7 @@ fn editing_current_interval_preserves_its_start_elapsed_and_finalized_history() 
         (100, 1, 400)
     );
     assert_eq!(state.activity, activity("Corrected"));
-    assert_eq!(engine.started.unwrap().mono_ms, 100);
+    assert_eq!(engine.started().unwrap().mono_ms, 100);
     assert_eq!(state.active_start_ms, Some(at(100).wall_ms));
     let rows: Vec<String> = engine
         .store
@@ -2528,14 +2563,14 @@ fn stored_report_separates_saved_live_and_recovered_time_without_live_source() {
     engine
         .apply(Some(Command::Switch(activity("Current project"))), at(1000))
         .unwrap();
-    let report = engine.store.report(&request, at(1500), 500).unwrap();
+    let report = engine.store.report_one(&request, at(1500), 500).unwrap();
     assert_eq!(report.saved_ms, 1000);
     assert_eq!(report.running_ms, 500);
     assert_eq!(report.groups[0].project, "Archived project");
     engine.apply(None, at(11000)).unwrap();
     drop(engine);
     let store = Store::open(&dir.path().join("focus.sqlite3")).unwrap();
-    let report = store.report(&request, at(86000000), 0).unwrap();
+    let report = store.report_one(&request, at(86000000), 0).unwrap();
     assert_eq!(report.saved_ms, 1000);
     assert_eq!(report.review_ms, 10000);
     assert_eq!(report.running_ms, 0);
@@ -2835,7 +2870,7 @@ fn schema_three_upgrade_turns_recorded_activities_into_projects_and_keeps_histor
         wall_ms: 2_000_000,
         mono_ms: 0,
     };
-    let report = store.report(&request, now, 0).unwrap();
+    let report = store.report_one(&request, now, 0).unwrap();
     assert_eq!((report.saved_ms, report.review_ms), (4_000, 700));
     let totals: Vec<(&str, u64)> = report
         .projects
@@ -2914,7 +2949,7 @@ fn upgraded_projects_keep_working_for_tracking_and_merge_in_reports() {
     engine.apply(Some(Command::Stop), moment(500)).unwrap();
     let report = engine
         .store
-        .report(&whole_day("1970-01-01", "UTC"), moment(500), 0)
+        .report_one(&whole_day("1970-01-01", "UTC"), moment(500), 0)
         .unwrap();
     assert_eq!(
         report.projects.len(),
@@ -3073,7 +3108,7 @@ fn renaming_moves_the_selection_and_running_interval_but_not_finished_sessions()
     assert_eq!(state.project(id).unwrap().title, "New name");
     assert!(state.running);
     assert_eq!(state.elapsed_ms, 100, "the timer is not disturbed");
-    assert_eq!(engine.started.unwrap().mono_ms, 100);
+    assert_eq!(engine.started().unwrap().mono_ms, 100);
     // The stored running row follows, so a crash now would keep the new name.
     let running: String = engine
         .store
@@ -3091,7 +3126,7 @@ fn renaming_moves_the_selection_and_running_interval_but_not_finished_sessions()
     engine.apply(Some(Command::Stop), at(300)).unwrap();
     let report = engine
         .store
-        .report(&whole_day("1970-01-01", "UTC"), at(300), 0)
+        .report_one(&whole_day("1970-01-01", "UTC"), at(300), 0)
         .unwrap();
     // Totals use the current name; the earlier session row keeps what it recorded.
     assert_eq!(report.projects.len(), 1);
@@ -3170,7 +3205,7 @@ fn archiving_blocks_new_starts_but_keeps_running_time_and_reports() {
     engine.apply(Some(Command::Stop), at(100)).unwrap();
     let report = engine
         .store
-        .report(&whole_day("1970-01-01", "UTC"), at(100), 0)
+        .report_one(&whole_day("1970-01-01", "UTC"), at(100), 0)
         .unwrap();
     assert_eq!(report.projects[0].project, "Alpha");
     assert_eq!(report.projects[0].saved_ms, 100);

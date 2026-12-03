@@ -96,11 +96,24 @@ pub enum ChangeMode {
     NewInterval,
     EditCurrent,
 }
+/// One running interval. Without parallel tracking there is at most one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Track {
+    pub id: i64,
+    pub start_ms: i64,
+    pub elapsed_ms: u64,
+    pub activity: Activity,
+}
 #[derive(Clone, Debug, Default)]
 pub struct Snapshot {
+    /// Whether any interval is running.
     pub running: bool,
+    /// The earliest start among the running intervals.
     pub active_start_ms: Option<i64>,
+    /// The elapsed time of the most recently started running interval.
     pub elapsed_ms: u64,
+    /// The running intervals, oldest first.
+    pub tracks: Vec<Track>,
     pub total_ms: u64,
     pub daily_project_ms: Option<u64>,
     pub daily_all_ms: Option<u64>,
@@ -109,6 +122,7 @@ pub struct Snapshot {
     pub activity: Activity,
     pub change_mode: ChangeMode,
     pub split_on_day: bool,
+    pub parallel: bool,
     pub recent: Vec<RecentUse>,
     pub projects: Vec<CatalogProject>,
     /// Earlier project identities, for converting preferences saved by older versions.
@@ -192,14 +206,21 @@ pub enum Command {
         /// The start and end that the interface showed.
         recorded: (i64, i64),
     },
+    /// Stop every running interval, or start the selected activity when none runs.
     Toggle,
+    /// Start an activity; with parallel tracking, beside those already running.
     Start(Activity),
+    /// Stop every running interval at one boundary.
     Stop,
+    /// Stop one running interval.
+    StopTrack(i64),
+    /// Close the running interval and start another at one boundary; only without parallel tracking.
     Switch(Activity),
     Select(Activity),
     ChangeActivity(Activity),
     SetChangeMode(ChangeMode),
     SetSplitOnDay(bool),
+    SetParallel(bool),
     AddProjects(Vec<String>),
     RenameProject {
         id: i64,

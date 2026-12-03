@@ -56,13 +56,15 @@ model; see [SECURITY.md](../SECURITY.md).
 
 - `focus_sessions`: start, end, last checkpoint, elapsed milliseconds, state (`running`,
   `stopped`, `interrupted`), end reason and an activity snapshot. A unique partial index
-  allows only one running row.
-- `focus_selection`: the saved next activity. `focus_preferences`: tracking options.
+  allows one running row per project and task pair, read from the snapshot; without parallel
+  tracking the store starts nothing while a row runs (ADR-0045).
+- `focus_selection`: the saved next activity. `focus_preferences`: tracking options, including
+  parallel tracking.
 - `focus_recent`: recent-use order, updated with the history it belongs to.
 - `focus_projects`, `focus_tasks`: the list. `focus_project_aliases`: identities from before
   schema four, kept only to convert older note preferences.
 
-Schema versions are explicit, in `PRAGMA user_version`, and currently four. An upgrade first
+Schema versions are explicit, in `PRAGMA user_version`, and currently six. An upgrade first
 copies the database with the SQLite backup API to `focus-before-vN-*.sqlite3`, then applies
 its changes in one transaction. Newer history is refused rather than guessed at. On a storage
 failure, the last committed state stays, an error appears and the action can be retried.
@@ -79,7 +81,13 @@ Interface preferences live in `window.ron`, separate from history.
 | Running / picker change, default mode | Atomically switch at one boundary |
 | Running / picker change, EditCurrent mode | Reassign the entire active interval; preserve ID, start, timer and finalized history |
 | Running / Start | Reject duplicate start; never create a second active row |
-| Running / local day start, default | Close old and open new at one boundary in one transaction; same activity; elapsed time divided |
+| Running / Start, parallel tracking on | Add another running interval; the same project and task cannot run twice |
+| Running / Stop or Toggle | Close every running interval at one boundary in one transaction |
+| Running / stop one interval | Close that interval; the others keep running |
+| Running / picker change, parallel tracking on | Save the next activity; running intervals are unchanged |
+| Running / Switch, parallel tracking on | Reject; start and stop intervals instead |
+| Several running / turn parallel tracking off | Reject until at most one runs |
+| Running / local day start, default | Close each running interval and open its continuation at one boundary in one transaction; same activity; elapsed time divided |
 | Running / local day start, split disabled | Continue the same interval; reports clip it by day |
 | Running / lock or suspend | Close with an interruption reason; retain selection |
 | Running / confirmed Windows session end | Save at the event boundary with a bounded confirmation wait |
@@ -93,9 +101,11 @@ Interface preferences live in `window.ron`, separate from history.
 There is no idle auto-stop, because reading and thinking may involve no input, and no automatic
 restart after unlock. See ADR-0008, ADR-0012, ADR-0015, ADR-0029 and ADR-0030.
 
-Monotonic time decides elapsed duration, and UTC places it on the timeline. Checkpoints are
-written about every ten seconds while running. A heartbeat gap over 30 seconds or a clock
-divergence over five seconds ends the interval at its last checkpoint for review. During a
+Monotonic time decides elapsed duration, and UTC places it on the timeline. Each running interval
+keeps its own monotonic start. Checkpoints are written about every ten seconds while running, for
+every running interval in one transaction. A heartbeat gap over 30 seconds or a clock divergence
+over five seconds ends every running interval at its last checkpoint for review; lock, suspend,
+session end and Exit likewise act on all of them at one boundary. During a
 smaller backward correction, wall time continues by monotonic time until the interval ends,
 so intervals never overlap and always span their elapsed time.
 

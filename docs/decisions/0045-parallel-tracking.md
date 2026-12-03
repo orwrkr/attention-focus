@@ -47,7 +47,8 @@ and in one transaction. Each interval keeps its own monotonic start, so its elap
 Review after an interruption covers all of them, and nothing restarts on its own, as before.
 
 **History correction.** With the option on, a new or moved interval may overlap other activities but not
-the same activity. With it off, any overlap is still refused. History that already overlaps stays valid
+the same activity, and giving an interval another project or task is checked in the same way. With it
+off, any overlap is still refused, and an activity change alone is not checked, as before. History that already overlaps stays valid
 after the option is turned off.
 
 **Storage.** Schema six adds the option to `focus_preferences` and replaces the index that admits one

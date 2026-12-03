@@ -57,12 +57,38 @@ impl Store {
             if edit.end_ms > now {
                 return Err(reject("errors.interval_future").into());
             }
+        }
+        // With parallel tracking, only the same project and task may not overlap (ADR-0045), so
+        // moving an interval to another activity is checked as well.
+        let parallel: bool = tx.query_row(
+            "SELECT parallel FROM focus_preferences WHERE singleton=1",
+            [],
+            |r| r.get(0),
+        )?;
+        let key = edit.activity.key();
+        let moved_to_another_activity = parallel
+            && old.as_ref().is_some_and(|row| {
+                serde_json::from_str::<Activity>(&row.activity)
+                    .map_or(true, |recorded| recorded.key() != key)
+            });
+        if boundaries || moved_to_another_activity {
             let conflict: Option<(i64, i64)> = tx
                 .query_row(
                     "SELECT started_ms,COALESCE(ended_ms,?4) FROM focus_sessions
                  WHERE (?1 IS NULL OR id!=?1) AND started_ms<?3 AND COALESCE(ended_ms,?4)>?2
-                 AND COALESCE(ended_ms,?4)>started_ms ORDER BY started_ms,id LIMIT 1",
-                    params![edit.id, edit.start_ms, edit.end_ms, now],
+                 AND COALESCE(ended_ms,?4)>started_ms
+                 AND (NOT ?5 OR (json_extract(activity,'$.project.id') IS ?6
+                     AND json_extract(activity,'$.project.task') IS ?7))
+                 ORDER BY started_ms,id LIMIT 1",
+                    params![
+                        edit.id,
+                        edit.start_ms,
+                        edit.end_ms,
+                        now,
+                        parallel,
+                        key.project,
+                        key.task
+                    ],
                     |r| Ok((r.get(0)?, r.get(1)?)),
                 )
                 .optional()?;

@@ -63,7 +63,7 @@ pub fn spawn(
         };
         publish(&engine, false);
         loop {
-            let command = if engine.started.is_some() {
+            let command = if engine.tracking() {
                 match receiver.recv_timeout(Duration::from_secs(1)) {
                     Ok(command) => Some(command),
                     Err(std::sync::mpsc::RecvTimeoutError::Timeout) => None,
@@ -107,7 +107,12 @@ pub fn spawn(
                             .snapshot(moment)
                             .and_then(|state| {
                                 let at = engine.on_timeline(moment);
-                                engine.store.report(&request, at, state.elapsed_ms)
+                                let live: Vec<_> = state
+                                    .tracks
+                                    .iter()
+                                    .map(|track| (track.id, track.elapsed_ms))
+                                    .collect();
+                                engine.store.report(&request, at, &live)
                             })
                             .map(Box::new)
                             .map_err(|error| {
