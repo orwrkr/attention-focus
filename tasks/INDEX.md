@@ -58,6 +58,7 @@
 | [T-0054](T-0054-covered-time-totals.md) | ready | Parallel Tracking: Covered-Time Totals | T-0053 |
 | [T-0055](T-0055-overlapping-charts.md) | backlog | Parallel Tracking: Charts With Overlap | T-0054 |
 | [T-0056](T-0056-parallel-tracking-interface.md) | backlog | Parallel Tracking: Window, Tray and Release | T-0053; T-0054; T-0055 |
+| [T-0057](T-0057-tray-update-timeouts.md) | done | Tray Updates That Time Out While the System Is Busy | T-0007; T-0021 |
 
 Task template: `templates/TASK.md` from the repository root.
 

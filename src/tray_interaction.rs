@@ -73,9 +73,121 @@ impl WindowRaise {
     }
 }
 
+/// How soon a tray update that Windows refused is tried again.
+pub const TRAY_RETRY: Duration = Duration::from_secs(1);
+/// How long tray updates must keep failing before the window shows an error.
+pub const TRAY_REPORT_AFTER: Duration = Duration::from_secs(10);
+
+/// One part of the tray, its icon or its tooltip. Windows hands every change to Explorer, which can
+/// time out while the system is busy (ERROR_TIMEOUT, 1460). A refused change is tried again until it
+/// applies, and only a failure that lasts is shown.
+pub struct TrayUpdate<T> {
+    applied: Option<T>,
+    retry_at: Option<Instant>,
+    failing_since: Option<Instant>,
+    /// The error the window shows for this part, so that a later success can clear it.
+    pub shown: Option<String>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum TrayOutcome {
+    /// The change applied. `recovered` follows a failure.
+    Applied { recovered: bool },
+    /// Windows refused it; try again after the delay. `report` once failures have lasted.
+    Failed { retry_after: Duration, report: bool },
+}
+
+impl<T: PartialEq> TrayUpdate<T> {
+    pub fn new(applied: Option<T>) -> Self {
+        Self {
+            applied,
+            retry_at: None,
+            failing_since: None,
+            shown: None,
+        }
+    }
+
+    /// Whether `wanted` should be sent to Windows now.
+    pub fn due(&self, wanted: &T, now: Instant) -> bool {
+        self.applied.as_ref() != Some(wanted) && self.retry_at.is_none_or(|at| now >= at)
+    }
+
+    pub fn finished<E>(&mut self, wanted: T, result: Result<(), E>, now: Instant) -> TrayOutcome {
+        match result {
+            Ok(()) => {
+                self.applied = Some(wanted);
+                self.retry_at = None;
+                TrayOutcome::Applied {
+                    recovered: self.failing_since.take().is_some(),
+                }
+            }
+            Err(_) => {
+                let since = *self.failing_since.get_or_insert(now);
+                self.retry_at = Some(now + TRAY_RETRY);
+                TrayOutcome::Failed {
+                    retry_after: TRAY_RETRY,
+                    report: now.saturating_duration_since(since) >= TRAY_REPORT_AFTER,
+                }
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_refused_tray_update_is_retried_and_reported_only_when_it_lasts() {
+        let start = Instant::now();
+        let mut icon = TrayUpdate::new(Some(4_u8));
+        assert!(!icon.due(&4, start), "the applied icon is not sent again");
+        assert!(icon.due(&1, start));
+        assert_eq!(
+            icon.finished(1, Err("timeout"), start),
+            TrayOutcome::Failed {
+                retry_after: TRAY_RETRY,
+                report: false
+            }
+        );
+        assert!(!icon.due(&1, start), "no retry on every frame");
+        assert!(
+            !icon.due(&2, start + TRAY_RETRY / 2),
+            "nor for a newer icon"
+        );
+        assert!(icon.due(&2, start + TRAY_RETRY));
+        assert!(
+            !icon.due(&4, start + TRAY_RETRY),
+            "the tray still shows the icon that last applied"
+        );
+        let later = start + TRAY_REPORT_AFTER;
+        assert_eq!(
+            icon.finished(2, Err("timeout"), later),
+            TrayOutcome::Failed {
+                retry_after: TRAY_RETRY,
+                report: true
+            }
+        );
+        assert_eq!(
+            icon.finished(2, Ok::<(), &str>(()), later + TRAY_RETRY),
+            TrayOutcome::Applied { recovered: true }
+        );
+        assert!(!icon.due(&2, later + TRAY_RETRY));
+        assert!(icon.due(&3, later + TRAY_RETRY), "no delay after a success");
+        assert_eq!(
+            icon.finished(3, Ok::<(), &str>(()), later + TRAY_RETRY),
+            TrayOutcome::Applied { recovered: false }
+        );
+        // A new run of failures starts its own wait before it is reported.
+        let again = later + TRAY_REPORT_AFTER * 3;
+        assert_eq!(
+            icon.finished(4, Err("timeout"), again),
+            TrayOutcome::Failed {
+                retry_after: TRAY_RETRY,
+                report: false
+            }
+        );
+    }
 
     #[test]
     fn window_raise_retries_only_until_confirmed_and_stays_bounded() {

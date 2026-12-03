@@ -8,7 +8,7 @@ use attention_focus::{
     platform, presentation,
     profiles::{Paths, Profile},
     project_ui, report_ui, tracking,
-    tray_interaction::{Clicks, WindowRaise},
+    tray_interaction::{Clicks, TrayOutcome, TrayUpdate, WindowRaise},
     window_memory::WindowMemory,
 };
 use eframe::egui;
@@ -72,7 +72,10 @@ struct Desktop {
     fonts: Fallbacks,
     notices: attention_focus::notices::Panel,
     motion_epoch: Instant,
-    tray_level: Option<(bool, u8)>,
+    /// The tray icon: running or not, and the animation level.
+    tray_icon: TrayUpdate<(bool, u8)>,
+    tray_tooltip: TrayUpdate<String>,
+    tooltip_wanted: String,
     running_icons: Vec<Icon>,
     drag_regions: platform::HeaderDragRegions,
     startup: attention_focus::startup_ui::Panel,
@@ -94,6 +97,38 @@ fn toggle_item_text(running: bool) -> String {
     i18n::message(if running { "tray.stop" } else { "tray.start" }, &[])
 }
 
+/// Applies the result of one tray update to the window's error line: a lasting failure shows its
+/// error, and a later success clears that error unless something else has replaced it.
+fn tray_outcome(
+    ctx: &egui::Context,
+    error: &mut Option<String>,
+    shown: &mut Option<String>,
+    outcome: TrayOutcome,
+    failure: Option<String>,
+    key: &'static str,
+) {
+    match outcome {
+        TrayOutcome::Applied { .. } => {
+            if let Some(message) = shown.take()
+                && error.as_ref() == Some(&message)
+            {
+                *error = None;
+            }
+        }
+        TrayOutcome::Failed {
+            retry_after,
+            report,
+        } => {
+            ctx.request_repaint_after(retry_after);
+            if report {
+                let message =
+                    i18n::message(key, &[("error", failure.as_deref().unwrap_or_default())]);
+                *error = Some(message.clone());
+                *shown = Some(message);
+            }
+        }
+    }
+}
 fn tray_icon(running: bool, profile: Profile) -> Icon {
     tray_icon_level(running, profile, 4)
 }
@@ -167,13 +202,11 @@ impl Desktop {
         let show = MenuItem::new(show_item_text(profile), true, None);
         let toggle = MenuItem::new(toggle_item_text(false), false, None);
         let exit = MenuItem::new(i18n::message("tray.exit", &[]), true, None);
+        let opening = i18n::message("tray.opening_history", &[("title", profile.title())]);
         let tray_result = (|| -> Result<TrayIcon, Box<dyn std::error::Error>> {
             menu.append_items(&[&show, &toggle, &exit])?;
             Ok(TrayIconBuilder::new()
-                .with_tooltip(i18n::message(
-                    "tray.opening_history",
-                    &[("title", profile.title())],
-                ))
+                .with_tooltip(opening.clone())
                 .with_icon(tray_icon(false, profile))
                 .with_menu(Box::new(menu))
                 .with_menu_on_left_click(false)
@@ -307,7 +340,9 @@ impl Desktop {
             ),
             drag_regions,
             motion_epoch: Instant::now(),
-            tray_level: Some((false, 4)),
+            tray_icon: TrayUpdate::new(Some((false, 4))),
+            tray_tooltip: TrayUpdate::new(Some(opening.clone())),
+            tooltip_wanted: opening,
             running_icons: (0..=4)
                 .map(|level| tray_icon_level(true, profile, level))
                 .collect(),
@@ -362,15 +397,7 @@ impl Desktop {
         self.toggle_item
             .set_text(toggle_item_text(self.state.running));
         self.exit_item.set_text(i18n::message("tray.exit", &[]));
-        if let Some(tray) = &self.tray
-            && let Err(error) =
-                tray.set_tooltip(Some(presentation::tooltip(self.profile, &self.state)))
-        {
-            self.error = Some(i18n::message(
-                "errors.tray_status",
-                &[("error", &error.to_string())],
-            ));
-        }
+        self.tooltip_wanted = presentation::tooltip(self.profile, &self.state);
         self.reports.language_changed();
         if let Some(storage) = frame.storage_mut() {
             eframe::set_value(storage, "language", &self.language);
@@ -539,6 +566,57 @@ impl Desktop {
     }
 
     /// Surface a new error once; a persistent failure must not keep stealing focus.
+    /// Brings the tray icon and tooltip up to date. Explorer can refuse a change while the system
+    /// is busy, so a refused one is tried again, and its error shows only when it lasts (T-0057).
+    fn update_tray(&mut self, ctx: &egui::Context) {
+        let Some(tray) = &self.tray else {
+            return;
+        };
+        let now = Instant::now();
+        let level = attention_focus::motion::tray_level(
+            self.motion_epoch.elapsed().as_secs_f64(),
+            attention_focus::motion::allowed(),
+        );
+        let key = (
+            self.state.running,
+            if self.state.running { level } else { 4 },
+        );
+        if self.tray_icon.due(&key, now) {
+            let icon = if self.state.running {
+                self.running_icons[level as usize].clone()
+            } else {
+                tray_icon(false, self.profile)
+            };
+            let result = tray.set_icon(Some(icon)).map_err(|error| error.to_string());
+            let failure = result.clone().err();
+            let outcome = self.tray_icon.finished(key, result, now);
+            tray_outcome(
+                ctx,
+                &mut self.error,
+                &mut self.tray_icon.shown,
+                outcome,
+                failure,
+                "errors.tray_icon",
+            );
+        }
+        if self.tray_tooltip.due(&self.tooltip_wanted, now) {
+            let label = self.tooltip_wanted.clone();
+            let result = tray
+                .set_tooltip(Some(&label))
+                .map_err(|error| error.to_string());
+            let failure = result.clone().err();
+            let outcome = self.tray_tooltip.finished(label, result, now);
+            tray_outcome(
+                ctx,
+                &mut self.error,
+                &mut self.tray_tooltip.shown,
+                outcome,
+                failure,
+                "errors.tray_status",
+            );
+        }
+    }
+
     fn show_error(&mut self, ctx: &egui::Context, error: String) {
         let repeated = self.error.as_ref() == Some(&error);
         self.error = Some(error);
@@ -677,14 +755,8 @@ impl eframe::App for Desktop {
                         }
                     }
                     // Update the selected project's local-day total even while hidden.
-                    if let Some(tray) = &self.tray {
-                        let label = presentation::tooltip(self.profile, &state);
-                        if let Err(error) = tray.set_tooltip(Some(label)) {
-                            self.error = Some(i18n::message(
-                                "errors.tray_status",
-                                &[("error", &error.to_string())],
-                            ));
-                        }
+                    if self.tray.is_some() {
+                        self.tooltip_wanted = presentation::tooltip(self.profile, &state);
                     }
                     self.toggle_item.set_text(toggle_item_text(state.running));
                     self.toggle_item.set_enabled(
@@ -750,30 +822,7 @@ impl eframe::App for Desktop {
                 }
             }
         }
-        let level = attention_focus::motion::tray_level(
-            self.motion_epoch.elapsed().as_secs_f64(),
-            attention_focus::motion::allowed(),
-        );
-        let key = (
-            self.state.running,
-            if self.state.running { level } else { 4 },
-        );
-        if self.tray_level != Some(key)
-            && let Some(tray) = &self.tray
-        {
-            let icon = if self.state.running {
-                self.running_icons[level as usize].clone()
-            } else {
-                tray_icon(false, self.profile)
-            };
-            if let Err(error) = tray.set_icon(Some(icon)) {
-                self.error = Some(i18n::message(
-                    "errors.tray_icon",
-                    &[("error", &error.to_string())],
-                ));
-            }
-            self.tray_level = Some(key);
-        }
+        self.update_tray(ctx);
         if let Err(error) = self.outbox.pump() {
             self.error = Some(error);
         }
