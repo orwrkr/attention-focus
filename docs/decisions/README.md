@@ -50,5 +50,6 @@ record a replacement and link to the superseded record. Translation preserves me
 | [0042](0042-history-growth-and-query-cost.md) | accepted | Query cost that stays flat as the history grows |
 | [0043](0043-write-ahead-log.md) | accepted | A write-ahead log for the history |
 | [0044](0044-window-geometry-from-a-visible-window.md) | accepted | Window geometry only from a window that is not minimized |
+| [0045](0045-parallel-tracking.md) | accepted | Parallel tracking |
 
-Next number: `0045`. Template: `templates/ADR.md` from the repository root.
+Next number: `0046`. Template: `templates/ADR.md` from the repository root.

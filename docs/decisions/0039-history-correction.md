@@ -1,7 +1,7 @@
 # ADR-0039: Correcting History by Hand
 
 Date: 2026-11-05.
-Status: accepted.
+Status: accepted. With parallel tracking on, ADR-0045 allows overlap between different activities.
 Basis: explicit user request for a context menu on chart intervals and session rows, with delete after
 confirmation, and create and edit through a dialog; extends ADR-0008, ADR-0029 and ADR-0030. T-0019.
 

@@ -1,6 +1,6 @@
 # Current Context
 
-Updated: 2026-12-02. History lives in Git and the task cards, and decisions in the ADRs.
+Updated: 2026-12-04. History lives in Git and the task cards, and decisions in the ADRs.
 
 ## Current state
 
@@ -15,6 +15,9 @@ project and task list (ADR-0031); MetaPlan is gone, apart from the conversion of
 
 Recent work:
 
+- ADR-0045: parallel tracking, decided with the owner on 2026-12-04 and planned as T-0053 to
+  T-0056: an option, off by default, for independent tracks; each activity gets its full time, and
+  a total counts each moment once.
 - T-0052: exiting while the window is hidden or minimized no longer loses its
   position and size (ADR-0044).
 - T-0051: the largest total in the By day chart no longer covers the hours on the axis.
@@ -98,9 +101,9 @@ do not change the Windows app mode.
 ## Exact next step
 
 0.26.8 is published, and the owner reports that its window keeps its place in Production.
-The next change to a production input
-starts 0.26.9, built through scripts/build.ps1 only for its release. Only T-0034 is
-still in progress.
+T-0053 is the primary task: schema six and several running intervals in the engine. Parallel
+tracking ships as 0.27.0 after T-0056, built through scripts/build.ps1 only for that release; until
+then nothing is released. T-0034 also remains in progress, waiting for the owner.
 See [tasks/INDEX.md](../tasks/INDEX.md) for T-0034 and T-0037; the SignPath application is postponed
 by the owner (2026-11-06). Research compatibility before any further migration.
 

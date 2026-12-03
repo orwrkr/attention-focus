@@ -12,8 +12,11 @@
   can follow the current day. Charts show a timeline, days and a weekly rhythm. Open reports
   refresh on their own, and export to CSV and Markdown.
 - **Correcting history.** Finished intervals can be edited or deleted, and missed ones added, from
-  a menu on the timeline and on session rows. Intervals never overlap, and every change is kept
-  in an audit table (ADR-0039).
+  a menu on the timeline and on session rows. An activity never overlaps itself, other overlaps need
+  parallel tracking, and every change is kept in an audit table (ADR-0039, ADR-0045).
+- **Parallel tracking.** An option, off by default, to run several projects and tasks at once:
+  each starts and stops on its own, so earlier work can continue in the background. Each activity
+  receives its full time, and a total over several counts each moment once (ADR-0045).
 - **Calm interface.** Window placement, sections, filters and note drafts are restored without
   restarting tracking. Stay on top and sign-in startup are optional. Motion is restrained and
   follows Windows settings. Hide to tray and Exit stay visible above scrolling content. Light
@@ -47,8 +50,10 @@ why. Earlier versions of this file list the individual requirements.
 
 ## Accounting principles
 
-Only one session is active at a time; switching must not double-count time. Time represents
-user-declared attention, not automatically measured concentration. The application adds no
+Without parallel tracking, only one session is active at a time, and switching must not
+double-count time. With it, an activity never overlaps itself, each activity receives its full
+time, and a total over several activities counts each moment once. Time represents user-declared
+attention, not automatically measured concentration. The application adds no
 cloud services, telemetry, window-content monitoring or productivity scoring.
 
 Project names and notes keep their language and characters; application-owned controls,

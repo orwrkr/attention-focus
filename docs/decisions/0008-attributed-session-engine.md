@@ -1,7 +1,7 @@
 # ADR-0008: Attributed Session Engine and Lifecycle
 
 Date: 2026-10-27.
-Status: accepted.
+Status: accepted. With parallel tracking on, ADR-0045 allows one running row per activity.
 
 ## Decision
 

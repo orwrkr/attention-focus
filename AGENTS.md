@@ -47,8 +47,9 @@ escapes to disguise non-English prose.
 - Make the minimum changes needed to complete it.
 - Separate session logic from UI and OS integrations.
 - Use temporary directories and synthetic fixtures in tests, never live user data.
-- Verify meaningful invariants: no overlapping active sessions, durable history,
-  and totals that add up across interval and calendar boundaries.
+- Verify meaningful invariants: an activity never overlaps itself, other overlaps only with
+  parallel tracking (ADR-0045), durable history, and totals that count each moment once
+  and add up across interval and calendar boundaries.
 - Do not introduce cloud services, telemetry, window-content monitoring, or
   productivity scoring without a specific user request.
 - Use UTF-8 without BOM and LF line endings. Use English file names and identifiers.

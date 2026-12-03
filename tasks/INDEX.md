@@ -54,11 +54,17 @@
 | [T-0050](T-0050-jiff-1.md) | done | Move to Jiff 1.0 | T-0049 |
 | [T-0051](T-0051-by-day-total-label.md) | done | Keep the Largest Total Off the Axis Labels | T-0036 |
 | [T-0052](T-0052-window-restore-after-update.md) | done | Restore the Window Position and Size After an Update | T-0006; T-0022; T-0023 |
+| [T-0053](T-0053-parallel-tracking-engine.md) | in_progress | Parallel Tracking: Storage and Engine | ADR-0045 |
+| [T-0054](T-0054-covered-time-totals.md) | backlog | Parallel Tracking: Covered-Time Totals | T-0053 |
+| [T-0055](T-0055-overlapping-charts.md) | backlog | Parallel Tracking: Charts With Overlap | T-0054 |
+| [T-0056](T-0056-parallel-tracking-interface.md) | backlog | Parallel Tracking: Window, Tray and Release | T-0053; T-0054; T-0055 |
 
 Task template: `templates/TASK.md` from the repository root.
 
 Next check: the project panel (T-0035), native tray activation (T-0031) and a real midnight
 crossing (T-0032, T-0033) in Development, using fresh desktop permission.
+Primary task: [T-0053](T-0053-parallel-tracking-engine.md), the first of four for parallel tracking
+(ADR-0045), released together as 0.27.0 after T-0056.
 Next steps: publishing through [T-0034](T-0034-public-release-readiness.md) and then
 [T-0037](T-0037-code-signing.md) needs the owner. T-0002 remains a separate desktop acceptance gate and does not authorize disruptive
 system tests.
