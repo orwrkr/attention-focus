@@ -136,6 +136,8 @@
   "reports.running_now_hint": "Temps de l’intervalle encore en cours, dans cette période. Il passe dans Focus enregistré à la fin de l’intervalle.",
   "reports.interrupted": "Interrompu, pas encore compté : {duration}",
   "reports.interrupted_hint": "Temps enregistré jusqu’au dernier point de contrôle d’un intervalle interrompu, par exemple par un plantage ou un changement d’horloge. Il est compté dès que vous choisissez Accepter le temps enregistré dans la fenêtre principale.",
+  "reports.parallel": "Avec plus d’une activité : {duration}",
+  "reports.parallel_hint": "Part du total pendant laquelle plus d’une activité était en cours. Chaque activité garde son temps complet, donc les lignes peuvent totaliser davantage que les totaux.",
   "reports.invalid_interval": "La session {id} a un intervalle d’horloge non valide ; sa durée est exclue.",
   "reports.charts": "Graphiques",
   "reports.by_project": "Par projet",

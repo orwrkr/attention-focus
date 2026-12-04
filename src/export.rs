@@ -94,6 +94,7 @@ pub fn render(out: &mut impl Write, report: &Report, format: Format) -> io::Resu
             .saved_ms
             .saturating_add(report.running_ms)
             .to_string(),
+        report.parallel_ms.to_string(),
     ];
     if matches!(format, Format::Markdown) {
         writeln!(
@@ -149,9 +150,17 @@ pub fn render(out: &mut impl Write, report: &Report, format: Format) -> io::Resu
         )?;
         writeln!(
             out,
-            "\nTotal (saved + running checkpoint): {} ms. Needs review is excluded.\n\n## Sessions\n",
+            "\nTotal (saved + running checkpoint): {} ms. Needs review is excluded.\n",
             report.saved_ms.saturating_add(report.running_ms)
         )?;
+        if report.parallel_ms > 0 {
+            writeln!(
+                out,
+                "More than one activity ran during {} ms of that total. Totals count each moment once, while each task keeps its full time, so rows can add up to more than the totals.\n",
+                report.parallel_ms
+            )?;
+        }
+        writeln!(out, "## Sessions\n")?;
     }
     let session_columns = [
         "Session ID",
@@ -179,6 +188,7 @@ pub fn render(out: &mut impl Write, report: &Report, format: Format) -> io::Resu
             "Needs review total ms",
             "Diagnostics",
             "Total saved plus running checkpoint ms",
+            "More than one activity ms",
         ]
         .map(String::from)
         .to_vec()
@@ -506,5 +516,59 @@ mod tests {
             .unwrap();
         assert_eq!(reader.join().unwrap().unwrap().history.len(), 5001);
         assert!(!engine.snapshot(moment(12000)).unwrap().running);
+    }
+    #[test]
+    fn exports_state_the_time_with_more_than_one_activity() {
+        let request = Request {
+            from: "1970-01-01".into(),
+            through: "1970-01-01".into(),
+            timezone: "UTC".into(),
+            from_time: "00:00".into(),
+            through_time: "24:00".into(),
+        };
+        let record = |id: i64, start: i64, end: i64, title: &str| crate::reports::Record {
+            id,
+            start_ms: start,
+            end_ms: end,
+            elapsed_ms: (end - start) as u64,
+            state: State::Saved,
+            activity: tracking::Activity {
+                project: Some(tracking::Project {
+                    id,
+                    title: title.into(),
+                    task: None,
+                }),
+                note: String::new(),
+            },
+            reason: "stopped".into(),
+        };
+        let render_both = |records: Vec<crate::reports::Record>| {
+            let range = crate::reports::Range::new(&request).unwrap();
+            let report = crate::reports::compute_all(range, records, 0);
+            let mut text = [Vec::new(), Vec::new()];
+            render(&mut text[0], &report, Format::Markdown).unwrap();
+            render(&mut text[1], &report, Format::Csv).unwrap();
+            text.map(|bytes| String::from_utf8(bytes).unwrap())
+        };
+        let [markdown, csv] = render_both(vec![
+            record(1, 0, 10_000, "Alpha"),
+            record(2, 5_000, 15_000, "Beta"),
+        ]);
+        assert!(markdown.contains("Saved: 15000 ms"));
+        assert!(markdown.contains("More than one activity ran during 5000 ms of that total."));
+        let header: Vec<&str> = csv.lines().next().unwrap().split(',').collect();
+        let column = header
+            .iter()
+            .position(|name| *name == "\"More than one activity ms\"")
+            .unwrap();
+        for line in csv.lines().skip(1) {
+            assert_eq!(line.split(',').nth(column), Some("\"5000\""), "{line}");
+        }
+        let [markdown, csv] = render_both(vec![
+            record(1, 0, 10_000, "Alpha"),
+            record(2, 10_000, 15_000, "Beta"),
+        ]);
+        assert!(!markdown.contains("More than one activity"));
+        assert!(csv.lines().nth(1).unwrap().split(',').nth(column) == Some("\"0\""));
     }
 }

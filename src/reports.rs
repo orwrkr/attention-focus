@@ -1,7 +1,7 @@
 //! Pure calendar boundaries and exact allocation of recorded elapsed time.
 use crate::tracking::Activity;
 use jiff::{Timestamp, civil::Date, tz::TimeZone};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -501,12 +501,17 @@ impl Chart {
         });
     }
 }
+/// Totals over several activities count each moment once (ADR-0045): `saved_ms` is the time any
+/// saved interval covers, `running_ms` what running intervals add to it, and `review_ms` the time
+/// interrupted ones cover. Task rows keep each activity's full time.
 #[derive(Debug)]
 pub struct Report {
     pub range: Range,
     pub saved_ms: u64,
     pub running_ms: u64,
     pub review_ms: u64,
+    /// The part of `saved_ms` plus `running_ms` in which more than one interval ran.
+    pub parallel_ms: u64,
     pub groups: Vec<Group>,
     pub projects: Vec<Group>,
     pub history: Vec<History>,
@@ -561,25 +566,142 @@ fn sort_groups(groups: &mut [Group]) {
 
 /// Cumulative rounding makes adjacent clips add to the original elapsed duration.
 pub(crate) fn allocated(record: &Record, start: i64, end: i64) -> u64 {
-    let span = i128::from(record.end_ms) - i128::from(record.start_ms);
+    allocated_span(
+        record.start_ms,
+        record.end_ms,
+        record.elapsed_ms,
+        start,
+        end,
+    )
+}
+/// `allocated` for an interval given by its wall span and recorded elapsed time.
+fn allocated_span(from: i64, until: i64, elapsed_ms: u64, start: i64, end: i64) -> u64 {
+    let span = i128::from(until) - i128::from(from);
     if span <= 0 {
         return 0;
     }
     let prefix = |at: i64| {
-        let offset = (i128::from(at) - i128::from(record.start_ms)).clamp(0, span) as u128;
-        (u128::from(record.elapsed_ms) * offset / span as u128) as u64
+        let offset = (i128::from(at) - i128::from(from)).clamp(0, span) as u128;
+        (u128::from(elapsed_ms) * offset / span as u128) as u64
     };
     prefix(end).saturating_sub(prefix(start))
 }
+/// The time saved rows cover over all time, each moment once. Rows are `(id, start, end,
+/// elapsed)`; one without a valid interval keeps counting its recorded time, as before ADR-0045.
+pub(crate) fn saved_total(rows: &[(i64, i64, Option<i64>, u64)]) -> u64 {
+    let mut damaged = 0u64;
+    let mut valid = Vec::with_capacity(rows.len());
+    for &(id, start, end, elapsed) in rows {
+        match end {
+            Some(end) if end > start || (end == start && elapsed == 0) => {
+                valid.push((start, end, elapsed, id));
+            }
+            _ => damaged = damaged.saturating_add(elapsed),
+        }
+    }
+    let spans: Vec<_> = valid
+        .iter()
+        .map(|&(start, end, _, id)| (start, end, (start, id)))
+        .collect();
+    pieces(&spans).iter().fold(damaged, |total, piece| {
+        let (start, end, elapsed, _) = valid[piece.index];
+        total.saturating_add(allocated_span(start, end, elapsed, piece.start, piece.end))
+    })
+}
 
-/// The days that a record can add time to. Days are consecutive and ordered, and a day the
-/// record does not overlap would receive nothing, so a report over years still costs one
-/// pass over its days plus the days each record actually spans.
-fn overlapping_days<'a>(days: &'a mut [Day], record: &Record) -> &'a mut [Day] {
-    let first = days.partition_point(|day| day.end_ms <= record.start_ms);
+/// The days that a stretch of time can add to. Days are consecutive and ordered, and a day the
+/// stretch does not overlap would receive nothing, so a report over years still costs one
+/// pass over its days plus the days each stretch actually spans.
+fn overlapping_days(days: &mut [Day], start: i64, end: i64) -> &mut [Day] {
+    let first = days.partition_point(|day| day.end_ms <= start);
     let days = &mut days[first..];
-    let count = days.partition_point(|day| day.start_ms < record.end_ms);
+    let count = days.partition_point(|day| day.start_ms < end);
     &mut days[..count]
+}
+
+/// A stretch of time inside which one interval carries every total over several activities.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Piece {
+    /// The carrying interval, as an index into the spans given to `pieces`.
+    pub index: usize,
+    pub start: i64,
+    pub end: i64,
+    /// Whether more than one interval runs here.
+    pub shared: bool,
+}
+
+/// Divides the time that `spans` cover into pieces, so that each moment counts once (ADR-0045).
+/// A moment that several intervals share is carried by the one with the lowest key. Spans are
+/// `(start, end, key)`, and empty or reversed ones cover nothing. Because the carrier depends only
+/// on which intervals cover a moment, totals stay additive across adjacent ranges.
+pub(crate) fn pieces<K: Ord + Copy>(spans: &[(i64, i64, K)]) -> Vec<Piece> {
+    let mut events: Vec<(i64, usize)> = Vec::with_capacity(spans.len() * 2);
+    for (index, &(start, end, _)) in spans.iter().enumerate() {
+        if start < end {
+            events.push((start, index));
+            events.push((end, index));
+        }
+    }
+    events.sort_unstable();
+    let mut active = BTreeSet::<(K, usize)>::new();
+    let mut result: Vec<Piece> = Vec::new();
+    let mut at = i64::MIN;
+    let mut next = 0;
+    while next < events.len() {
+        let time = events[next].0;
+        if let Some(&(_, carrier)) = active.first() {
+            let shared = active.len() > 1;
+            match result.last_mut() {
+                Some(last) if last.index == carrier && last.shared == shared && last.end == at => {
+                    last.end = time;
+                }
+                _ => result.push(Piece {
+                    index: carrier,
+                    start: at,
+                    end: time,
+                    shared,
+                }),
+            }
+        }
+        while next < events.len() && events[next].0 == time {
+            let index = events[next].1;
+            let entry = (spans[index].2, index);
+            // An interval's start and end are distinct times, so its first event opens it.
+            if !active.remove(&entry) {
+                active.insert(entry);
+            }
+            next += 1;
+        }
+        at = time;
+    }
+    result
+}
+
+/// How totals rank intervals that share a moment: saved before running, so that saved time is
+/// exactly the time saved intervals cover, then the earlier start, then the lower ID.
+fn carrier_key(record: &Record) -> (bool, i64, i64) {
+    (record.state != State::Saved, record.start_ms, record.id)
+}
+
+/// The time a piece adds inside [start, end), from its carrying interval's elapsed time.
+fn piece_ms(piece: &Piece, record: &Record, start: i64, end: i64) -> u64 {
+    let (from, until) = (piece.start.max(start), piece.end.min(end));
+    if from < until {
+        allocated(record, from, until)
+    } else {
+        0
+    }
+}
+
+/// Time that `records` cover inside [start, end), each moment once, as report totals count it.
+pub(crate) fn covered_ms(records: &[&Record], start: i64, end: i64) -> u64 {
+    let spans: Vec<_> = records
+        .iter()
+        .map(|record| (record.start_ms, record.end_ms, carrier_key(record)))
+        .collect();
+    pieces(&spans).iter().fold(0, |total: u64, piece| {
+        total.saturating_add(piece_ms(piece, records[piece.index], start, end))
+    })
 }
 
 pub fn compute(range: Range, records: Vec<Record>, generated_ms: i64) -> Report {
@@ -598,7 +720,6 @@ fn compute_with_limit(
     limit: Option<usize>,
 ) -> Report {
     let mut groups = BTreeMap::<GroupKey, Group>::new();
-    let (mut saved_ms, mut running_ms, mut review_ms) = (0u64, 0u64, 0u64);
     let mut history = Vec::new();
     let mut diagnostics = Vec::new();
     let mut invalid_sessions = Vec::new();
@@ -618,42 +739,82 @@ fn compute_with_limit(
             continue;
         }
         let ms = allocated(&record, range.start_ms, range.end_ms);
-        match record.state {
-            State::Saved => {
-                saved_ms = saved_ms.saturating_add(ms);
-                for day in overlapping_days(&mut range.days, &record) {
-                    day.saved_ms =
-                        day.saved_ms
-                            .saturating_add(allocated(&record, day.start_ms, day.end_ms));
-                }
-                let project = record.activity.project.as_ref();
-                let task = project.and_then(|p| p.task.clone());
-                let project_id = project.map(|p| p.id);
-                let key = GroupKey {
-                    project: project_id,
-                    task: task.clone(),
-                };
-                let group = groups.entry(key).or_insert_with(|| Group {
-                    project: record.activity.label().into(),
-                    project_id,
-                    task,
-                    saved_ms: 0,
-                    newest_id: record.id,
-                });
-                if record.id >= group.newest_id {
-                    group.project = record.activity.label().into();
-                    group.newest_id = record.id;
-                }
-                group.saved_ms = group.saved_ms.saturating_add(ms);
+        // Each task row keeps its activity's full time; an activity never overlaps itself.
+        if record.state == State::Saved {
+            let project = record.activity.project.as_ref();
+            let task = project.and_then(|p| p.task.clone());
+            let project_id = project.map(|p| p.id);
+            let key = GroupKey {
+                project: project_id,
+                task: task.clone(),
+            };
+            let group = groups.entry(key).or_insert_with(|| Group {
+                project: record.activity.label().into(),
+                project_id,
+                task,
+                saved_ms: 0,
+                newest_id: record.id,
+            });
+            if record.id >= group.newest_id {
+                group.project = record.activity.label().into();
+                group.newest_id = record.id;
             }
-            State::Running => running_ms = running_ms.saturating_add(ms),
-            State::Review => review_ms = review_ms.saturating_add(ms),
+            group.saved_ms = group.saved_ms.saturating_add(ms);
         }
         history.push(History {
             record,
             clipped_ms: ms,
         });
     }
+    // Totals over several activities count each moment once. Saved and running time are divided
+    // together, so that their sum is the time either covers; review time stays apart.
+    let (mut saved_ms, mut running_ms, mut parallel_ms) = (0u64, 0u64, 0u64);
+    let active: Vec<&Record> = history
+        .iter()
+        .map(|h| &h.record)
+        .filter(|r| r.state != State::Review)
+        .collect();
+    let spans: Vec<_> = active
+        .iter()
+        .map(|r| (r.start_ms, r.end_ms, carrier_key(r)))
+        .collect();
+    for piece in pieces(&spans) {
+        let record = active[piece.index];
+        let ms = piece_ms(&piece, record, range.start_ms, range.end_ms);
+        if piece.shared {
+            parallel_ms = parallel_ms.saturating_add(ms);
+        }
+        if record.state == State::Running {
+            running_ms = running_ms.saturating_add(ms);
+            continue;
+        }
+        saved_ms = saved_ms.saturating_add(ms);
+        for day in overlapping_days(&mut range.days, piece.start, piece.end) {
+            day.saved_ms =
+                day.saved_ms
+                    .saturating_add(piece_ms(&piece, record, day.start_ms, day.end_ms));
+        }
+    }
+    let review: Vec<&Record> = history
+        .iter()
+        .map(|h| &h.record)
+        .filter(|r| r.state == State::Review)
+        .collect();
+    let review_ms = covered_ms(&review, range.start_ms, range.end_ms);
+    // A project row is the time any of its saved intervals covers.
+    let mut by_project = BTreeMap::<Option<i64>, Vec<&Record>>::new();
+    for record in history.iter().map(|h| &h.record) {
+        if record.state == State::Saved {
+            by_project
+                .entry(record.activity.project.as_ref().map(|p| p.id))
+                .or_default()
+                .push(record);
+        }
+    }
+    let project_ms: BTreeMap<Option<i64>, u64> = by_project
+        .into_iter()
+        .map(|(id, records)| (id, covered_ms(&records, range.start_ms, range.end_ms)))
+        .collect();
     history.sort_by_key(|h| std::cmp::Reverse((h.record.start_ms, h.record.id)));
     let matching_sessions = history.len();
     if let Some(limit) = limit {
@@ -672,7 +833,7 @@ fn compute_with_limit(
             project.project = group.project.clone();
             project.newest_id = group.newest_id;
         }
-        project.saved_ms = project.saved_ms.saturating_add(group.saved_ms);
+        project.saved_ms = project_ms.get(&key.project).copied().unwrap_or(0);
         task_groups.push(group);
     }
     let mut groups = task_groups;
@@ -684,6 +845,7 @@ fn compute_with_limit(
         saved_ms,
         running_ms,
         review_ms,
+        parallel_ms,
         groups,
         projects,
         history,
@@ -915,6 +1077,8 @@ mod tests {
         renamed.activity.project.as_mut().unwrap().title = "New title".into();
         let mut other_project = renamed.clone();
         other_project.id = 3;
+        other_project.start_ms += 1000;
+        other_project.end_ms += 1000;
         other_project.activity.project.as_mut().unwrap().id = 2;
         let report = compute(
             range,
@@ -1024,12 +1188,14 @@ mod tests {
             records.push(long);
         }
         let report = compute_all(whole.clone(), records.clone(), 0);
+        // The long sessions overlap others, so each day counts every moment once (ADR-0045).
+        let counted_records: Vec<&Record> = records
+            .iter()
+            .filter(|r| valid_interval(r) && counted(r, &whole))
+            .collect();
+        assert!(report.parallel_ms > 0);
         for (row, day) in report.range.days.iter().zip(&whole.days) {
-            let expected: u64 = records
-                .iter()
-                .filter(|r| valid_interval(r) && counted(r, &whole))
-                .map(|r| allocated(r, day.start_ms, day.end_ms))
-                .sum();
+            let expected = covered_ms(&counted_records, day.start_ms, day.end_ms);
             assert_eq!(row.saved_ms, expected, "{}", day.date);
         }
         assert_eq!(
@@ -1059,6 +1225,7 @@ mod tests {
             let report = compute_all(whole, records.clone(), 0);
             let context = format!("{zone} {from}..{through}");
             assert!(report.diagnostics.is_empty(), "{context}");
+            assert_eq!(report.parallel_ms, 0, "{context}");
             assert_eq!(
                 report.range.days.iter().map(|d| d.saved_ms).sum::<u64>(),
                 report.saved_ms,
@@ -1404,5 +1571,229 @@ mod tests {
         ] {
             assert!(Range::new(&request).is_err());
         }
+    }
+    #[test]
+    fn pieces_carry_each_shared_moment_by_the_lowest_key() {
+        // Keys stand for (start, id): nested, overlapping, touching, empty and reversed spans.
+        let spans = [
+            (0, 10, (0, 1)),
+            (2, 5, (2, 2)),
+            (8, 14, (8, 3)),
+            (14, 20, (14, 4)),
+            (30, 30, (30, 5)),
+            (30, 40, (30, 7)),
+            (30, 35, (30, 6)),
+            (50, 45, (50, 8)),
+        ];
+        let piece = |index, start, end, shared| Piece {
+            index,
+            start,
+            end,
+            shared,
+        };
+        assert_eq!(
+            pieces(&spans),
+            [
+                piece(0, 0, 2, false),
+                piece(0, 2, 5, true),
+                piece(0, 5, 8, false),
+                piece(0, 8, 10, true),
+                piece(2, 10, 14, false),
+                piece(3, 14, 20, false),
+                piece(6, 30, 35, true),
+                piece(5, 35, 40, false),
+            ]
+        );
+        assert!(pieces::<i64>(&[]).is_empty());
+    }
+    /// Four activities whose intervals overlap one another but never themselves. With `exact`,
+    /// each recorded duration equals its wall span, so covered time can be checked by brute force.
+    fn lanes(rng: &mut Sequence, begin: i64, end: i64, exact: bool) -> Vec<Record> {
+        let activities = [
+            None,
+            Some(project(1, "Alpha", None)),
+            Some(project(1, "Alpha", Some("Task \u{1f331}"))),
+            Some(project(2, "Beta", None)),
+        ];
+        let mut records = Vec::new();
+        for (lane, activity) in activities.into_iter().enumerate() {
+            for mut record in timeline(rng, begin, end) {
+                record.id += 100_000 * lane as i64;
+                record.activity.project = activity.clone();
+                if exact {
+                    record.elapsed_ms = (record.end_ms - record.start_ms) as u64;
+                }
+                records.push(record);
+            }
+        }
+        records
+    }
+    /// Time inside [start, end) that at least `depth` of the records cover, by brute force over
+    /// every boundary.
+    fn depth_ms(records: &[&Record], start: i64, end: i64, depth: usize) -> u64 {
+        let mut cuts: Vec<i64> = records
+            .iter()
+            .flat_map(|r| [r.start_ms, r.end_ms])
+            .chain([start, end])
+            .filter(|at| (start..=end).contains(at))
+            .collect();
+        cuts.sort_unstable();
+        cuts.dedup();
+        cuts.windows(2)
+            .filter(|w| {
+                records
+                    .iter()
+                    .filter(|r| r.start_ms <= w[0] && w[1] <= r.end_ms)
+                    .count()
+                    >= depth
+            })
+            .map(|w| (w[1] - w[0]) as u64)
+            .sum()
+    }
+    #[test]
+    fn overlapping_totals_count_each_moment_once_and_add_up_across_calendar_boundaries() {
+        for (zone, from, through) in [
+            ("UTC", "2026-01-01", "2026-01-06"),
+            ("America/New_York", "2026-03-06", "2026-03-10"),
+            ("Europe/Istanbul", "2026-10-25", "2026-10-29"),
+            ("Pacific/Apia", "2011-12-28", "2012-01-02"),
+            ("Australia/Lord_Howe", "2026-04-03", "2026-04-07"),
+        ] {
+            let whole = range(from, through, zone);
+            let (begin, end) = (whole.start_ms, whole.end_ms);
+            for exact in [true, false] {
+                let context = format!("{zone} {from}..{through}, exact {exact}");
+                let mut rng = Sequence(zone.len() as u64 ^ 0x0be1 ^ u64::from(exact));
+                let mut records = lanes(&mut rng, begin - 18_000_000, end + 18_000_000, exact);
+                // Beta still runs across the middle of the range, and unassigned focus across a
+                // quarter of it needs review.
+                let (middle, quarter) = (begin + (end - begin) / 2, begin + (end - begin) / 4);
+                for record in &mut records {
+                    let project = record.activity.project.as_ref().map(|p| p.id);
+                    if project == Some(2) && record.start_ms <= middle && middle < record.end_ms {
+                        record.state = State::Running;
+                    }
+                    if project.is_none() && record.start_ms <= quarter && quarter < record.end_ms {
+                        record.state = State::Review;
+                    }
+                }
+                let report = compute_all(whole.clone(), records.clone(), 0);
+                assert!(report.diagnostics.is_empty(), "{context}");
+                let of = |state: Option<State>| -> Vec<&Record> {
+                    records
+                        .iter()
+                        .filter(|r| match state {
+                            Some(state) => r.state == state,
+                            None => r.state != State::Review,
+                        })
+                        .collect()
+                };
+                let (saved, active, review) =
+                    (of(Some(State::Saved)), of(None), of(Some(State::Review)));
+                assert!(report.parallel_ms > 0, "{context}");
+                assert_eq!(report.saved_ms, covered_ms(&saved, begin, end), "{context}");
+                assert_eq!(
+                    report.saved_ms + report.running_ms,
+                    covered_ms(&active, begin, end),
+                    "{context}"
+                );
+                assert_eq!(
+                    report.review_ms,
+                    covered_ms(&review, begin, end),
+                    "{context}"
+                );
+                // Days, single-day reports and arbitrary adjacent windows add up to the total.
+                assert_eq!(
+                    report.range.days.iter().map(|d| d.saved_ms).sum::<u64>(),
+                    report.saved_ms,
+                    "days: {context}"
+                );
+                for (index, day) in whole.days.iter().enumerate() {
+                    let single = compute_all(range(&day.date, &day.date, zone), records.clone(), 0);
+                    assert_eq!(
+                        single.saved_ms, report.range.days[index].saved_ms,
+                        "{} {context}",
+                        day.date
+                    );
+                }
+                let mut cuts = vec![begin];
+                while *cuts.last().unwrap() < end {
+                    let last = *cuts.last().unwrap();
+                    cuts.push(last + (60_000 + rng.next(20_000_000) as i64).min(end - last));
+                }
+                let windows: u64 = cuts
+                    .windows(2)
+                    .map(|w| covered_ms(&saved, w[0], w[1]))
+                    .sum();
+                assert_eq!(windows, report.saved_ms, "windows: {context}");
+                // Task rows keep each activity's full time; project rows count each moment once.
+                for group in &report.groups {
+                    let full: u64 = saved
+                        .iter()
+                        .filter(|r| {
+                            let p = r.activity.project.as_ref();
+                            p.map(|p| p.id) == group.project_id
+                                && p.and_then(|p| p.task.clone()) == group.task
+                        })
+                        .map(|r| allocated(r, begin, end))
+                        .sum();
+                    assert_eq!(group.saved_ms, full, "{context}");
+                }
+                assert!(
+                    report.groups.iter().map(|g| g.saved_ms).sum::<u64>() > report.saved_ms,
+                    "rows add up to more than the total: {context}"
+                );
+                for group in &report.projects {
+                    let mine: Vec<&Record> = saved
+                        .iter()
+                        .copied()
+                        .filter(|r| r.activity.project.as_ref().map(|p| p.id) == group.project_id)
+                        .collect();
+                    assert_eq!(group.saved_ms, covered_ms(&mine, begin, end), "{context}");
+                    if exact {
+                        assert_eq!(group.saved_ms, depth_ms(&mine, begin, end, 1), "{context}");
+                    }
+                }
+                if exact {
+                    assert_eq!(
+                        report.saved_ms,
+                        depth_ms(&saved, begin, end, 1),
+                        "{context}"
+                    );
+                    let covered = report.saved_ms + report.running_ms;
+                    assert_eq!(covered, depth_ms(&active, begin, end, 1), "{context}");
+                    assert_eq!(
+                        report.parallel_ms,
+                        depth_ms(&active, begin, end, 2),
+                        "{context}"
+                    );
+                    assert!(covered <= (end - begin) as u64, "{context}");
+                    for (row, day) in report.range.days.iter().zip(&whole.days) {
+                        assert_eq!(
+                            row.saved_ms,
+                            depth_ms(&saved, day.start_ms, day.end_ms, 1),
+                            "{} {context}",
+                            day.date
+                        );
+                    }
+                }
+            }
+        }
+    }
+    #[test]
+    fn a_running_interval_adds_to_saved_time_only_what_it_does_not_share() {
+        let range = range("2026-01-01", "2026-01-01", "UTC");
+        let start = range.start_ms;
+        let mut running = record(start, start + 10_000, 10_000, State::Running);
+        running.id = 1;
+        let mut saved = record(start + 2_000, start + 6_000, 4_000, State::Saved);
+        saved.id = 2;
+        saved.activity.project = Some(project(1, "Alpha", None));
+        let report = compute_all(range, vec![running, saved], 0);
+        // Saved focus is what saved intervals cover, even when a running one started earlier.
+        assert_eq!(
+            (report.saved_ms, report.running_ms, report.parallel_ms),
+            (4_000, 6_000, 4_000)
+        );
     }
 }

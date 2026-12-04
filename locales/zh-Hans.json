@@ -133,6 +133,8 @@
   "reports.running_now_hint": "仍在进行的时段在此期间内的时间。时段结束后，它会转入“已保存专注”。",
   "reports.interrupted": "已中断，尚未计入：{duration}",
   "reports.interrupted_hint": "被意外中断（例如崩溃或时钟更改）的时段中，保存到最后一个检查点的时间。在主窗口选择“接受已保存的时间”后才会计入。",
+  "reports.parallel": "多项活动同时进行：{duration}",
+  "reports.parallel_hint": "总计中有多项活动同时进行的部分。每项活动都保留其完整时间，因此各行相加可能超过总计。",
   "reports.invalid_interval": "会话 {id} 的实际时间区间无效，其时长已被排除。",
   "reports.charts": "图表",
   "reports.by_project": "按项目",

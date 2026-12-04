@@ -136,6 +136,8 @@
   "reports.running_now_hint": "Tempo dell'intervallo ancora in corso, all'interno di questo periodo. Passa a Focus salvato quando l'intervallo termina.",
   "reports.interrupted": "Interrotto, non ancora conteggiato: {duration}",
   "reports.interrupted_hint": "Tempo salvato fino all'ultimo punto di controllo di un intervallo interrotto, ad esempio da un arresto anomalo o da una modifica dell'orologio. Viene conteggiato dopo aver scelto Accetta tempo salvato nella finestra principale.",
+  "reports.parallel": "Con più di un’attività: {duration}",
+  "reports.parallel_hint": "Parte del totale in cui era in corso più di un’attività. Ogni attività conserva il suo tempo completo, quindi le righe possono sommare più dei totali.",
   "reports.invalid_interval": "La sessione {id} ha un intervallo di orologio non valido; la sua durata è esclusa.",
   "reports.charts": "Grafici",
   "reports.by_project": "Per progetto",

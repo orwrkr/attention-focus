@@ -1,10 +1,10 @@
 //! The clock-injected timer: applies commands and detects clock or heartbeat problems.
-use super::{Activity, ActivityKey, ChangeMode, Command, Moment, Result, Snapshot, Store, reject};
+use super::{Activity, ChangeMode, Command, Moment, Result, Snapshot, Store, reject};
 use crate::reports;
 use rusqlite::params;
 
 /// Saved sessions that reach into a day, read through the end index.
-pub(super) const DAILY_ROWS: &str = "SELECT started_ms,ended_ms,elapsed_ms,activity FROM focus_sessions WHERE state='stopped' AND started_ms<?2 AND ended_ms>?1";
+pub(super) const DAILY_ROWS: &str = "SELECT id,started_ms,ended_ms,elapsed_ms,activity FROM focus_sessions WHERE state='stopped' AND started_ms<?2 AND ended_ms>?1";
 
 /// A running interval: its row, and where it started on both clocks.
 #[derive(Clone, Copy, Debug)]
@@ -27,12 +27,11 @@ pub struct Engine {
     /// Calendar override for tests; otherwise the current system zone is read when needed.
     pub(super) zone: Option<jiff::tz::TimeZone>,
 }
+/// Saved intervals that reach into the current local day, decoded once until history changes.
 pub(super) struct DailyTotals {
     begin: i64,
     end: i64,
-    key: ActivityKey,
-    project_ms: u64,
-    all_ms: u64,
+    saved: Vec<reports::Record>,
 }
 impl Engine {
     pub fn new(store: Store, now: Moment) -> Self {
@@ -115,73 +114,59 @@ impl Engine {
             let mut cache = self.daily_cache.borrow_mut();
             if cache
                 .as_ref()
-                .is_none_or(|entry| entry.begin != begin || entry.end != end || entry.key != key)
+                .is_none_or(|entry| entry.begin != begin || entry.end != end)
             {
-                let mut total = 0u64;
-                let mut all = 0u64;
+                let mut saved = Vec::new();
                 let mut query = self.store.connection.prepare(DAILY_ROWS)?;
                 let rows = query.query_map(params![begin, end], |r| {
                     Ok((
                         r.get::<_, i64>(0)?,
                         r.get::<_, i64>(1)?,
                         r.get::<_, i64>(2)?,
-                        r.get::<_, String>(3)?,
+                        r.get::<_, i64>(3)?,
+                        r.get::<_, String>(4)?,
                     ))
                 })?;
                 for row in rows {
-                    let (start_ms, end_ms, elapsed, text) = row?;
-                    let activity: Activity = serde_json::from_str(&text)?;
-                    let matches_project = activity.key().project == key.project;
-                    let allocated = reports::allocated(
-                        &reports::Record {
-                            id: 0,
-                            start_ms,
-                            end_ms,
-                            elapsed_ms: elapsed.max(0) as u64,
-                            state: reports::State::Saved,
-                            activity,
-                            reason: String::new(),
-                        },
-                        begin,
-                        end,
-                    );
-                    all = all.saturating_add(allocated);
-                    if matches_project {
-                        total = total.saturating_add(allocated);
-                    }
+                    let (id, start_ms, end_ms, elapsed, text) = row?;
+                    saved.push(reports::Record {
+                        id,
+                        start_ms,
+                        end_ms,
+                        elapsed_ms: elapsed.max(0) as u64,
+                        state: reports::State::Saved,
+                        activity: serde_json::from_str(&text)?,
+                        reason: String::new(),
+                    });
                 }
-                *cache = Some(DailyTotals {
-                    begin,
-                    end,
-                    key: key.clone(),
-                    project_ms: total,
-                    all_ms: all,
-                });
+                *cache = Some(DailyTotals { begin, end, saved });
             }
-            let mut total = cache.as_ref().unwrap().project_ms;
-            let mut all = cache.as_ref().unwrap().all_ms;
-            for track in &snapshot.tracks {
-                let Some(running) = self.tracks.iter().find(|r| r.id == track.id) else {
-                    continue;
-                };
-                let live = reports::allocated(
-                    &reports::Record {
-                        id: 0,
+            let live: Vec<reports::Record> = snapshot
+                .tracks
+                .iter()
+                .filter_map(|track| {
+                    let running = self.tracks.iter().find(|r| r.id == track.id)?;
+                    Some(reports::Record {
+                        id: track.id,
                         start_ms: running.start.wall_ms,
                         end_ms: now.wall_ms,
                         elapsed_ms: track.elapsed_ms,
                         state: reports::State::Running,
                         activity: track.activity.clone(),
                         reason: String::new(),
-                    },
-                    begin,
-                    end,
-                );
-                if track.activity.key().project == key.project {
-                    total = total.saturating_add(live);
-                }
-                all = all.saturating_add(live);
-            }
+                    })
+                })
+                .collect();
+            // Like a report of the day: saved and running time, each moment once (ADR-0045).
+            let all: Vec<&reports::Record> =
+                cache.as_ref().unwrap().saved.iter().chain(&live).collect();
+            let project: Vec<&reports::Record> = all
+                .iter()
+                .copied()
+                .filter(|record| record.activity.key().project == key.project)
+                .collect();
+            let total = reports::covered_ms(&project, begin, end);
+            let all = reports::covered_ms(&all, begin, end);
             Ok((total, all))
         })();
         // A broken historical row must not prevent publishing successful Start/Stop state.

@@ -136,6 +136,8 @@
   "reports.running_now_hint": "Tempo do intervalo ainda em andamento, dentro deste período. Passa para Foco salvo quando o intervalo termina.",
   "reports.interrupted": "Interrompido, ainda não contado: {duration}",
   "reports.interrupted_hint": "Tempo salvo até o último ponto de verificação de um intervalo que foi interrompido, por exemplo por uma falha ou uma mudança de relógio. É contado depois que você escolher Aceitar tempo salvo na janela principal.",
+  "reports.parallel": "Com mais de uma atividade: {duration}",
+  "reports.parallel_hint": "Parte do total em que mais de uma atividade estava em andamento. Cada atividade mantém seu tempo completo, então as linhas podem somar mais que os totais.",
   "reports.invalid_interval": "A sessão {id} tem um intervalo de relógio inválido; sua duração foi excluída.",
   "reports.charts": "Gráficos",
   "reports.by_project": "Por projeto",

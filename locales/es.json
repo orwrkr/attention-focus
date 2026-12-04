@@ -136,6 +136,8 @@
   "reports.running_now_hint": "Tiempo del intervalo que sigue en curso, dentro de este período. Pasa a Enfoque guardado cuando el intervalo termina.",
   "reports.interrupted": "Interrumpido, aún sin contar: {duration}",
   "reports.interrupted_hint": "Tiempo guardado hasta el último punto de control de un intervalo que se cortó, por ejemplo por un fallo o un cambio de reloj. Se cuenta cuando elige Aceptar tiempo guardado en la ventana principal.",
+  "reports.parallel": "Con más de una actividad: {duration}",
+  "reports.parallel_hint": "Parte del total en la que había más de una actividad en marcha. Cada actividad conserva su tiempo completo, así que las filas pueden sumar más que los totales.",
   "reports.invalid_interval": "La sesión {id} tiene un intervalo de reloj no válido; se excluye su duración.",
   "reports.charts": "Gráficos",
   "reports.by_project": "Por proyecto",

@@ -133,6 +133,8 @@
   "reports.running_now_hint": "이 기간 안에서 아직 진행 중인 구간의 시간입니다. 구간이 끝나면 저장된 집중으로 이동합니다.",
   "reports.interrupted": "중단됨, 아직 집계되지 않음: {duration}",
   "reports.interrupted_hint": "충돌이나 시계 변경 등으로 중단된 구간에서 마지막 체크포인트까지 저장된 시간입니다. 기본 창에서 저장된 시간 수락을 선택하면 집계됩니다.",
+  "reports.parallel": "둘 이상의 활동: {duration}",
+  "reports.parallel_hint": "합계 중 둘 이상의 활동이 동시에 진행된 시간입니다. 각 활동은 전체 시간을 그대로 가지므로 행의 합이 합계보다 클 수 있습니다.",
   "reports.invalid_interval": "세션 {id}의 실제 시간 구간이 올바르지 않아 해당 시간은 제외됩니다.",
   "reports.charts": "차트",
   "reports.by_project": "프로젝트별",

@@ -133,6 +133,8 @@
   "reports.running_now_hint": "この期間内で、まだ実行中の区間の時間です。区間が終了すると、保存済みの集中時間に移ります。",
   "reports.interrupted": "中断 (未集計): {duration}",
   "reports.interrupted_hint": "クラッシュや時計の変更などで途切れた区間のうち、最後のチェックポイントまでに保存された時間です。メイン ウィンドウで「保存された時間を承認」を選ぶと集計されます。",
+  "reports.parallel": "複数のアクティビティ: {duration}",
+  "reports.parallel_hint": "合計のうち、複数のアクティビティが同時に進行していた時間です。各アクティビティには全時間が記録されるため、行の合計が合計値を上回ることがあります。",
   "reports.invalid_interval": "セッション {id} の実時間の区間が正しくないため、その長さは除外されました。",
   "reports.charts": "グラフ",
   "reports.by_project": "プロジェクト別",

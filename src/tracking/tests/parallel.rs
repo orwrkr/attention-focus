@@ -522,7 +522,8 @@ fn reports_give_each_running_track_its_own_live_time() {
     let live: Vec<_> = state.tracks.iter().map(|t| (t.id, t.elapsed_ms)).collect();
     let request = whole_day("1970-01-01", "UTC");
     let report = engine.store.report(&request, at(3_000), &live).unwrap();
-    assert_eq!(report.running_ms, 3_000 + 2_000);
+    // The total counts the shared two seconds once; each track keeps its own time.
+    assert_eq!((report.running_ms, report.parallel_ms), (3_000, 2_000));
     let records: Vec<u64> = report.history.iter().map(|h| h.record.elapsed_ms).collect();
     assert_eq!(records, [2_000, 3_000], "newest first");
 }
@@ -591,4 +592,73 @@ fn schema_five_upgrade_backs_up_keeps_history_and_is_atomic_on_failure() {
         assert_eq!(version(&backup), 5);
         assert_eq!(history(&backup), before);
     }
+}
+
+#[test]
+fn today_and_the_all_time_total_count_each_moment_once_like_a_report() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut engine = parallel_engine(dir.path());
+    let task = |name: &str| {
+        let mut alpha = activity("Alpha");
+        alpha.project.as_mut().unwrap().task = Some(name.into());
+        alpha
+    };
+    let utc = || jiff::tz::TimeZone::UTC;
+    engine
+        .apply(Some(Command::Start(task("One"))), at(0))
+        .unwrap();
+    engine
+        .apply(Some(Command::Start(task("Two"))), at(2_000))
+        .unwrap();
+    start(&mut engine, "Beta", at(3_000));
+    let one = engine.snapshot_in_zone(at(4_000), utc()).unwrap().tracks[0].id;
+    engine
+        .apply(Some(Command::StopTrack(one)), at(5_000))
+        .unwrap();
+    // Alpha One saved over [0, 5 s); Alpha Two from 2 s and Beta from 3 s still run.
+    let request = whole_day("1970-01-01", "UTC");
+    let state = engine.snapshot_in_zone(at(8_000), utc()).unwrap();
+    assert_eq!(state.activity.label(), "Beta");
+    let live: Vec<_> = state.tracks.iter().map(|t| (t.id, t.elapsed_ms)).collect();
+    let report = engine.store.report(&request, at(8_000), &live).unwrap();
+    assert_eq!(
+        (state.daily_all_ms, state.daily_project_ms),
+        (Some(8_000), Some(5_000))
+    );
+    assert_eq!(
+        Some(report.saved_ms + report.running_ms),
+        state.daily_all_ms,
+        "Today agrees with a report of the day"
+    );
+    assert_eq!(report.parallel_ms, 6_000, "two or more run from 2 s to 8 s");
+    engine.apply(Some(Command::Stop), at(10_000)).unwrap();
+    let state = engine.snapshot_in_zone(at(10_000), utc()).unwrap();
+    let report = engine.store.report(&request, at(10_000), &[]).unwrap();
+    // Each task keeps its full time, while every total counts the shared time once.
+    let mut tasks: Vec<_> = report
+        .groups
+        .iter()
+        .map(|g| (g.task.clone().unwrap_or_default(), g.saved_ms))
+        .collect();
+    tasks.sort();
+    assert_eq!(
+        tasks,
+        [
+            ("Draft \u{1f331}".to_owned(), 7_000),
+            ("One".to_owned(), 5_000),
+            ("Two".to_owned(), 8_000)
+        ]
+    );
+    let mut projects: Vec<_> = report.projects.iter().map(|g| g.saved_ms).collect();
+    projects.sort();
+    assert_eq!(projects, [7_000, 10_000]);
+    assert_eq!((report.saved_ms, report.parallel_ms), (10_000, 8_000));
+    assert_eq!(
+        state.total_ms, 10_000,
+        "the all-time total counts each moment once"
+    );
+    assert_eq!(
+        (state.daily_all_ms, state.daily_project_ms),
+        (Some(10_000), Some(7_000))
+    );
 }

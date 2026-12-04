@@ -136,6 +136,8 @@
   "reports.running_now_hint": "Zeit des noch laufenden Intervalls in diesem Zeitraum. Sie wird zu Gespeicherter Fokus, wenn das Intervall endet.",
   "reports.interrupted": "Unterbrochen, noch nicht gezählt: {duration}",
   "reports.interrupted_hint": "Bis zum letzten Prüfpunkt gespeicherte Zeit eines abgebrochenen Intervalls, etwa nach einem Absturz oder einer Uhrzeitänderung. Sie wird gezählt, sobald Sie im Hauptfenster Gespeicherte Zeit übernehmen wählen.",
+  "reports.parallel": "Mit mehr als einer Aktivität: {duration}",
+  "reports.parallel_hint": "Teil der Gesamtzeit, in dem mehr als eine Aktivität lief. Jede Aktivität behält ihre volle Zeit, daher können die Zeilen zusammen mehr ergeben als die Summen.",
   "reports.invalid_interval": "Sitzung {id} hat ein ungültiges Zeitintervall; ihre Dauer wird nicht gezählt.",
   "reports.charts": "Diagramme",
   "reports.by_project": "Nach Projekt",

@@ -136,6 +136,8 @@
   "reports.running_now_hint": "Bu dönem içinde hâlâ çalışan aralığın süresi. Aralık bitince Kaydedilen odak içine geçer.",
   "reports.interrupted": "Yarıda kesilen, henüz sayılmadı: {duration}",
   "reports.interrupted_hint": "Çökme veya saat değişikliği gibi bir nedenle kesilen aralığın son kontrol noktasına kadar kaydedilen süre. Ana pencerede Kaydedilen süreyi kabul et seçeneğini seçtiğinizde sayılır.",
+  "reports.parallel": "Birden fazla etkinlikle: {duration}",
+  "reports.parallel_hint": "Toplamın, birden fazla etkinliğin sürdüğü kısmı. Her etkinlik tam süresini korur, bu yüzden satırların toplamı genel toplamları aşabilir.",
   "reports.invalid_interval": "Oturum {id}: duvar saati aralığı geçersiz; süresi dışarıda bırakıldı.",
   "reports.charts": "Grafikler",
   "reports.by_project": "Projeye göre",

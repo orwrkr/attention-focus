@@ -20,6 +20,8 @@ Recent work:
   a total counts each moment once.
 - T-0053: schema six and several running intervals in the store and engine; the option has no
   control yet and stays off, so the application behaves as in 0.26.8.
+- T-0054: reports, exports, Today and the all-time total count each moment once, while task rows
+  keep each activity's full time; the report states the time with more than one activity running.
 - T-0057: a tray icon or tooltip change that Explorer refuses while the system is busy (error 1460,
   seen in Production 0.26.8) is retried, and its error shows only when it lasts ten seconds.
 - T-0052: exiting while the window is hidden or minimized no longer loses its
@@ -105,7 +107,7 @@ do not change the Windows app mode.
 ## Exact next step
 
 0.26.8 is published, and the owner reports that its window keeps its place in Production.
-T-0053 is done; T-0054, covered-time totals, is next. Parallel tracking ships as 0.27.0 after
+T-0053 and T-0054 are done; T-0055, charts with overlap, is next. Parallel tracking ships as 0.27.0 after
 T-0056, built through scripts/build.ps1 only for that release; until then nothing is released, and
 `main` already holds schema six, which 0.26.8 cannot open. T-0057 waits for a release too; shipping
 it before 0.27.0 would need a branch from `v0.26.8`, which is the owner's choice. T-0034 also remains in progress, waiting for the owner.

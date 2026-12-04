@@ -275,18 +275,36 @@ impl Store {
                 activity: serde_json::from_str(&activity)?,
             });
         }
-        // One pass over the history for both the saved totals and pending review.
-        let (total, count, review): (i64, i64, bool) = self.connection.query_row(
-            "SELECT COALESCE(SUM(elapsed_ms) FILTER (WHERE state='stopped'),0), COUNT(*) FILTER (WHERE state='stopped'), COALESCE(MAX(state='interrupted'),0) FROM focus_sessions",
-            [],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-        )?;
+        // One pass over the history for the saved total, the count and pending review. The total
+        // counts each moment once (ADR-0045), which without overlap is the plain sum.
+        let mut saved = Vec::new();
+        let mut review = false;
+        let mut statement = self
+            .connection
+            .prepare("SELECT id,started_ms,ended_ms,elapsed_ms,state FROM focus_sessions")?;
+        let mut rows = statement.query([])?;
+        while let Some(row) = rows.next()? {
+            match row.get_ref(4)?.as_str()? {
+                "stopped" => saved.push((
+                    row.get::<_, i64>(0)?,
+                    row.get::<_, i64>(1)?,
+                    row.get::<_, Option<i64>>(2)?,
+                    row.get::<_, i64>(3)?.max(0) as u64,
+                )),
+                "interrupted" => review = true,
+                _ => {}
+            }
+        }
+        drop(rows);
+        drop(statement);
+        let count = saved.len() as i64;
+        let total = reports::saved_total(&saved);
         Ok(Snapshot {
             running: !tracks.is_empty(),
             active_start_ms: tracks.first().map(|t| t.start_ms),
             elapsed_ms: tracks.last().map_or(0, |t| t.elapsed_ms),
             tracks,
-            total_ms: total.max(0) as u64,
+            total_ms: total,
             daily_project_ms: None,
             daily_all_ms: None,
             completed: count.max(0) as u64,

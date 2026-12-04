@@ -139,6 +139,8 @@
   "reports.running_now_hint": "Czas interwału, który jeszcze trwa, w obrębie tego okresu. Przechodzi do pozycji Zapisane skupienie po zakończeniu interwału.",
   "reports.interrupted": "Przerwane, jeszcze nieliczone: {duration}",
   "reports.interrupted_hint": "Czas zapisany do ostatniego punktu kontrolnego interwału, który został przerwany, na przykład przez awarię lub zmianę zegara. Zostanie policzony po wybraniu w oknie głównym opcji Zaakceptuj zapisany czas.",
+  "reports.parallel": "Więcej niż jedna aktywność: {duration}",
+  "reports.parallel_hint": "Część sumy, w której trwała więcej niż jedna aktywność. Każda aktywność zachowuje swój pełny czas, więc wiersze mogą dawać razem więcej niż sumy.",
   "reports.invalid_interval": "Sesja {id} ma nieprawidłowy przedział czasu zegarowego; jej czas trwania jest pominięty.",
   "reports.charts": "Wykresy",
   "reports.by_project": "Według projektu",

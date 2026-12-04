@@ -37,7 +37,10 @@ Different tasks of one project may run together, as may different projects.
 project over its tasks, a day, a period, or Today, is the time covered: a moment that several intervals
 share counts once. That moment is taken from the interval that started first, and on equal starts the one
 with the lower ID, so a total is additive across adjacent ranges and calendar boundaries exactly as before.
-Without overlap the covered time equals the plain sum, so existing totals do not change. Where intervals
+In a report, saved intervals carry a shared moment before running ones, so Saved focus is
+the time saved intervals cover and Running now is what running intervals add; Needs review is counted
+the same way on its own. Without overlap the covered time equals the plain sum, so existing totals do not
+change. Where intervals
 overlap, rows add up to more than their total; the report states how much of the total had more than one
 activity running, and that rows may add up to more.
 

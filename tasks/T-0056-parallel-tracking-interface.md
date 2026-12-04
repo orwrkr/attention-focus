@@ -14,7 +14,8 @@ Give parallel tracking its controls and explanations, and release it as 0.27.0.
   beside them; Stop all; the picker only chooses the next activity while the option is on.
 - Tray: tracking while any track runs, a tooltip that names the tracks within 127 characters, a double
   click and menu that stop all or start the selected activity.
-- Interface text in `locales/en.json` and every other language.
+- Interface text in `locales/en.json` and every other language, including a Running now hint that fits
+  several tracks: since T-0054 it is the time running intervals add to Saved focus.
 - The user guide and its PDF, the project site if it lists features, and version 0.27.0 through
   `scripts/build.ps1`.
 

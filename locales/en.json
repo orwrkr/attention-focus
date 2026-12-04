@@ -136,6 +136,8 @@
   "reports.running_now_hint": "Time of the interval still running, inside this period. It moves to Saved focus when the interval ends.",
   "reports.interrupted": "Interrupted, not counted yet: {duration}",
   "reports.interrupted_hint": "Time saved up to the last checkpoint of an interval that was cut off, such as by a crash or a clock change. It counts once you choose Accept saved time in the main window.",
+  "reports.parallel": "With more than one activity: {duration}",
+  "reports.parallel_hint": "Part of the total in which more than one activity ran. Each activity keeps its full time, so rows can add up to more than the totals.",
   "reports.invalid_interval": "Session {id} has an invalid wall interval; its duration is excluded.",
   "reports.charts": "Charts",
   "reports.by_project": "By project",

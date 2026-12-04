@@ -694,6 +694,14 @@ impl Panel {
                 &[("duration", &duration(report.running_ms))],
             ))
         });
+        if report.parallel_ms > 0 {
+            with_info(ui, &message("reports.parallel_hint", &[]), |ui| {
+                ui.label(tf(
+                    "reports.parallel",
+                    &[("duration", &duration(report.parallel_ms))],
+                ))
+            });
+        }
         if report.review_ms > 0 {
             with_info(ui, &message("reports.interrupted_hint", &[]), |ui| {
                 ui.label(tf(

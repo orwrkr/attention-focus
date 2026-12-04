@@ -15,7 +15,7 @@ area, and bundled SQLite through rusqlite for history. Decisions and their reaso
 | `tracking::catalog` | The application's project and task list | Finished history is never rewritten |
 | `tracking::migrate` | Explicit schema versions, backups and conversions | Older formats appear only here |
 | `tracking::worker` | One thread that serializes every command | The UI talks to it through messages |
-| `reports` | Calendar boundaries, clipping, totals, chart data | Pure; counts each interval once |
+| `reports` | Calendar boundaries, clipping, totals, chart data | Pure; counts each moment once |
 | `charts` | Draws the chart views and assigns project colors | Paints computed data; holds no totals of its own |
 | `export` | CSV and Markdown output with protected destinations | Reads a separate snapshot |
 | `i18n`, `bidi`, `fonts` | Interface languages, right-to-left text, Windows fonts on demand | Tables are read-only; the language is process-wide |
@@ -120,6 +120,13 @@ Report ranges are half-open minute ranges resolved in a selected time zone with 
 so a day is not assumed to last 24 hours. Recorded elapsed time is allocated over each session's
 wall-clock span with cumulative rounding, which makes adjacent ranges add up exactly. Saved,
 Running and Needs review stay separate, and Needs review is never counted as finished.
+
+Each task row keeps its activity's full time. Every total over several activities, such as a
+project, a day, the period, Today or the all-time total, counts each moment once:
+`reports::pieces` divides the covered time into pieces, each taken from one interval, saved before
+running, then the earliest start and the lowest ID. Because that choice depends only on which
+intervals cover a moment, totals stay additive across ranges. The report states the time in which
+more than one interval ran (ADR-0045).
 
 Visible expanded reports poll only while active time grows inside the filter, with one query
 in flight. Edits are debounced, superseded replies are rejected and the last good result stays

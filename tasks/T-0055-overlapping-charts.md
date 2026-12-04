@@ -1,6 +1,6 @@
 # T-0055: Parallel Tracking: Charts With Overlap
 
-Status: backlog.
+Status: ready.
 Dependencies: T-0054.
 
 ## Goal
@@ -31,4 +31,5 @@ Not started.
 
 ## Handoff
 
-Waits for T-0054.
+T-0054 is done: `reports::pieces` gives the covered pieces and their carriers, and the report's day and
+period totals use them. `ChartDay::total_ms` and the chart series still add overlapping time.
