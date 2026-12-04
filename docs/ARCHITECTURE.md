@@ -134,7 +134,9 @@ on error. Rolling periods move to the new date before that gating; Custom stays 
 ADR-0009, ADR-0013, ADR-0014 and ADR-0017. Exports read an independent read-only snapshot.
 
 Chart data is computed next to the report from the same records and rules, so charts cannot
-disagree with the tables, and project colors are interface preferences. See ADR-0032.
+disagree with the tables, and project colors are interface preferences. See ADR-0032. Overlapping
+intervals of a day take separate timeline lanes, and By day scales each project's full time to the
+day's covered time (ADR-0045).
 
 ## Languages
 

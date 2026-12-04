@@ -322,6 +322,8 @@ pub struct ChartSegment {
     pub project: Option<i64>,
     pub task: Option<String>,
     pub state: State,
+    /// The lane of its day, so that intervals that overlap are drawn one above another.
+    pub lane: usize,
 }
 #[derive(Clone, Debug)]
 pub struct ChartPart {
@@ -332,18 +334,46 @@ pub struct ChartPart {
 pub struct ChartDay {
     pub long_label: String,
     pub short_label: String,
-    /// Finished time by project, in the order of `Chart::series`.
+    /// Each project's finished time, in the order of `Chart::series`. Tasks of one project that
+    /// overlap count once, but projects that overlap each keep their full time (ADR-0045).
     pub saved: Vec<ChartPart>,
-    pub running: Option<ChartPart>,
+    /// What running intervals add to each project's finished time.
+    pub running: Vec<ChartPart>,
     pub review_ms: u64,
+    /// Finished and running time, each moment once, as in a report of the day. Review time is
+    /// left out.
+    pub covered_ms: u64,
+    /// The part of `covered_ms` in which more than one interval ran.
+    pub parallel_ms: u64,
+    /// Timeline lanes: one, unless intervals of the day overlap.
+    pub lanes: usize,
 }
 impl ChartDay {
-    /// Finished and running time. As in report totals, review time is left out.
     pub fn total_ms(&self) -> u64 {
+        self.covered_ms
+    }
+    /// The parts of the day, finished first. Their sum exceeds `total_ms` where projects overlap.
+    pub fn parts(&self) -> impl Iterator<Item = (&ChartPart, State)> {
         self.saved
             .iter()
-            .chain(&self.running)
-            .fold(0, |total: u64, part| total.saturating_add(part.ms))
+            .map(|part| (part, State::Saved))
+            .chain(self.running.iter().map(|part| (part, State::Running)))
+    }
+    /// Where each part ends when the parts are scaled to share the day's total in proportion to
+    /// their full time (ADR-0045); without overlap these are the plain running sums.
+    pub fn scaled_ends(&self) -> Vec<u64> {
+        let sum = self
+            .parts()
+            .fold(0u128, |sum, (part, _)| sum + u128::from(part.ms));
+        let mut below = 0u128;
+        self.parts()
+            .map(|(part, _)| {
+                below += u128::from(part.ms);
+                (below * u128::from(self.covered_ms))
+                    .checked_div(sum)
+                    .unwrap_or(0) as u64
+            })
+            .collect()
     }
 }
 #[derive(Clone, Debug)]
@@ -373,7 +403,9 @@ impl Chart {
             too_long: range.days.len() > CHART_MAX_DAYS,
             ..Default::default()
         };
-        let mut days: Vec<(ChartDay, BTreeMap<Option<i64>, u64>)> = Vec::new();
+        // Each day's row, with each project's finished and running time.
+        type Parts = BTreeMap<(Option<i64>, bool), u64>;
+        let mut days: Vec<(ChartDay, Parts)> = Vec::new();
         for day in &range.days {
             let Ok(date) = day.date.parse::<Date>() else {
                 continue;
@@ -387,17 +419,23 @@ impl Chart {
                         long_label: crate::i18n::long_date(weekday, date.day(), month),
                         short_label: crate::i18n::short_date(weekday, date.day()),
                         saved: Vec::new(),
-                        running: None,
+                        running: Vec::new(),
                         review_ms: 0,
+                        covered_ms: 0,
+                        parallel_ms: 0,
+                        lanes: 1,
                     },
                     BTreeMap::new(),
                 ));
             }
         }
+        let counted: Vec<&Record> = records.iter().filter(|r| counted(r, range)).collect();
         let mut series = BTreeMap::<Option<i64>, (String, u64, i64)>::new();
-        for record in records.iter().filter(|r| counted(r, range)) {
+        // Each segment's real start and end, for its lane.
+        let mut spans = Vec::new();
+        for record in &counted {
             if !chart.too_long {
-                chart.sessions.insert(record.id, record.clone());
+                chart.sessions.insert(record.id, (*record).clone());
             }
             let project = record.activity.project.as_ref();
             let id = project.map(|p| p.id);
@@ -416,31 +454,13 @@ impl Chart {
                 if start >= end {
                     continue;
                 }
-                let elapsed_ms = allocated(record, start, end);
                 drawn = true;
-                if record.state != State::Review {
-                    range.add_to_rhythm(&mut chart.rhythm, record, start, end);
-                    let total = &mut series.entry(id).or_default().1;
-                    *total = total.saturating_add(elapsed_ms);
-                }
-                let Some((row, saved)) = days.get_mut(index) else {
+                if days.get(index).is_none() {
                     continue;
-                };
-                match record.state {
-                    State::Saved => {
-                        let total = saved.entry(id).or_default();
-                        *total = total.saturating_add(elapsed_ms);
-                    }
-                    State::Running => {
-                        row.running = Some(ChartPart {
-                            project: id,
-                            ms: elapsed_ms,
-                        });
-                    }
-                    State::Review => row.review_ms = row.review_ms.saturating_add(elapsed_ms),
                 }
                 let start_minute = range.clock_minute(start);
                 let clock = range.clock_minute(end);
+                spans.push((index, start, end, record.id, chart.segments.len()));
                 chart.segments.push(ChartSegment {
                     session: record.id,
                     day: index,
@@ -452,10 +472,11 @@ impl Chart {
                     } else {
                         clock
                     },
-                    elapsed_ms,
+                    elapsed_ms: allocated(record, start, end),
                     project: id,
                     task: project.and_then(|p| p.task.clone()),
                     state: record.state,
+                    lane: 0,
                 });
             }
             if drawn {
@@ -463,6 +484,106 @@ impl Chart {
                 if record.id >= entry.2 {
                     entry.0 = record.activity.label().to_owned();
                     entry.2 = record.id;
+                }
+            }
+        }
+        // The lowest free lane for each segment of a day, in order of start. Real time decides,
+        // so intervals that only touch, or that share clock times when daylight saving ends,
+        // stay in one lane as before.
+        spans.sort_unstable();
+        let mut lane_ends: Vec<i64> = Vec::new();
+        let mut current_day = usize::MAX;
+        for &(day, start, end, _, segment) in &spans {
+            if day != current_day {
+                current_day = day;
+                lane_ends.clear();
+            }
+            let lane = match lane_ends.iter().position(|&lane_end| lane_end <= start) {
+                Some(lane) => lane,
+                None => {
+                    lane_ends.push(i64::MIN);
+                    lane_ends.len() - 1
+                }
+            };
+            lane_ends[lane] = end;
+            chart.segments[segment].lane = lane;
+            let row = &mut days[day].0;
+            row.lanes = row.lanes.max(lane + 1);
+        }
+        // The days a stretch of time reaches, with their index.
+        let reach = |from: i64, until: i64| {
+            let first = range.days.partition_point(|day| day.end_ms <= from);
+            range.days[first..]
+                .iter()
+                .take_while(move |day| day.start_ms < until)
+                .enumerate()
+                .map(move |(offset, day)| (first + offset, day))
+        };
+        let clip = |piece: &Piece| (piece.start.max(range.start_ms), piece.end.min(range.end_ms));
+        // Totals and the rhythm count each moment once, like the report's totals.
+        let active: Vec<&Record> = counted
+            .iter()
+            .copied()
+            .filter(|r| r.state != State::Review)
+            .collect();
+        for piece in pieces(&spans_of(&active)) {
+            let record = active[piece.index];
+            let (from, until) = clip(&piece);
+            if from >= until {
+                continue;
+            }
+            range.add_to_rhythm(&mut chart.rhythm, record, from, until);
+            for (index, day) in reach(from, until) {
+                let Some((row, _)) = days.get_mut(index) else {
+                    break;
+                };
+                let ms = piece_ms(&piece, record, day.start_ms, day.end_ms);
+                row.covered_ms = row.covered_ms.saturating_add(ms);
+                if piece.shared {
+                    row.parallel_ms = row.parallel_ms.saturating_add(ms);
+                }
+            }
+        }
+        let review: Vec<&Record> = counted
+            .iter()
+            .copied()
+            .filter(|r| r.state == State::Review)
+            .collect();
+        for piece in pieces(&spans_of(&review)) {
+            let (from, until) = clip(&piece);
+            for (index, day) in reach(from, until) {
+                let Some((row, _)) = days.get_mut(index) else {
+                    break;
+                };
+                let ms = piece_ms(&piece, review[piece.index], day.start_ms, day.end_ms);
+                row.review_ms = row.review_ms.saturating_add(ms);
+            }
+        }
+        // Each project's own time, in which its overlapping tasks count once.
+        let mut by_project = BTreeMap::<Option<i64>, Vec<&Record>>::new();
+        for record in &active {
+            by_project
+                .entry(record.activity.project.as_ref().map(|p| p.id))
+                .or_default()
+                .push(record);
+        }
+        for (project, records) in by_project {
+            for piece in pieces(&spans_of(&records)) {
+                let record = records[piece.index];
+                let (from, until) = clip(&piece);
+                if from >= until {
+                    continue;
+                }
+                let total = &mut series.entry(project).or_default().1;
+                *total = total.saturating_add(piece_ms(&piece, record, from, until));
+                for (index, day) in reach(from, until) {
+                    let Some((_, parts)) = days.get_mut(index) else {
+                        break;
+                    };
+                    let part = parts
+                        .entry((project, record.state == State::Running))
+                        .or_default();
+                    *part = part.saturating_add(piece_ms(&piece, record, day.start_ms, day.end_ms));
                 }
             }
         }
@@ -477,17 +598,24 @@ impl Chart {
         chart.sort_series();
         chart.days = days
             .into_iter()
-            .map(|(mut row, saved)| {
-                row.saved = chart
-                    .series
-                    .iter()
-                    .filter_map(|series| {
-                        saved.get(&series.project).map(|&ms| ChartPart {
-                            project: series.project,
-                            ms,
+            .map(|(mut row, parts)| {
+                let of = |running: bool| -> Vec<ChartPart> {
+                    chart
+                        .series
+                        .iter()
+                        .filter_map(|series| {
+                            parts
+                                .get(&(series.project, running))
+                                .filter(|&&ms| ms > 0)
+                                .map(|&ms| ChartPart {
+                                    project: series.project,
+                                    ms,
+                                })
                         })
-                    })
-                    .collect();
+                        .collect()
+                };
+                row.saved = of(false);
+                row.running = of(true);
                 row
             })
             .collect();
@@ -683,6 +811,14 @@ fn carrier_key(record: &Record) -> (bool, i64, i64) {
     (record.state != State::Saved, record.start_ms, record.id)
 }
 
+/// The spans of `records` as `pieces` takes them, ranked as totals rank them.
+fn spans_of(records: &[&Record]) -> Vec<(i64, i64, (bool, i64, i64))> {
+    records
+        .iter()
+        .map(|record| (record.start_ms, record.end_ms, carrier_key(record)))
+        .collect()
+}
+
 /// The time a piece adds inside [start, end), from its carrying interval's elapsed time.
 fn piece_ms(piece: &Piece, record: &Record, start: i64, end: i64) -> u64 {
     let (from, until) = (piece.start.max(start), piece.end.min(end));
@@ -695,13 +831,11 @@ fn piece_ms(piece: &Piece, record: &Record, start: i64, end: i64) -> u64 {
 
 /// Time that `records` cover inside [start, end), each moment once, as report totals count it.
 pub(crate) fn covered_ms(records: &[&Record], start: i64, end: i64) -> u64 {
-    let spans: Vec<_> = records
+    pieces(&spans_of(records))
         .iter()
-        .map(|record| (record.start_ms, record.end_ms, carrier_key(record)))
-        .collect();
-    pieces(&spans).iter().fold(0, |total: u64, piece| {
-        total.saturating_add(piece_ms(piece, records[piece.index], start, end))
-    })
+        .fold(0, |total: u64, piece| {
+            total.saturating_add(piece_ms(piece, records[piece.index], start, end))
+        })
 }
 
 pub fn compute(range: Range, records: Vec<Record>, generated_ms: i64) -> Report {
@@ -1302,8 +1436,16 @@ mod tests {
             assert_eq!(chart.days.len(), report.range.days.len(), "{context}");
             for (row, day) in chart.days.iter().zip(&report.range.days) {
                 assert_eq!(row.total_ms(), day.saved_ms, "{context} {}", day.date);
-                assert!(row.running.is_none() && row.review_ms == 0);
+                assert!(row.running.is_empty() && row.review_ms == 0);
+                // Without overlap, every day keeps one lane and its parts add up to its total.
+                assert_eq!((row.lanes, row.parallel_ms), (1, 0), "{context}");
+                assert_eq!(
+                    row.parts().map(|(part, _)| part.ms).sum::<u64>(),
+                    row.total_ms(),
+                    "{context}"
+                );
             }
+            assert!(chart.segments.iter().all(|s| s.lane == 0), "{context}");
             assert_eq!(
                 chart.segments.iter().map(|s| s.elapsed_ms).sum::<u64>(),
                 report.saved_ms,
@@ -1453,7 +1595,7 @@ mod tests {
         assert_eq!(day.total_ms(), report.saved_ms + report.running_ms);
         assert_eq!(day.review_ms, report.review_ms);
         assert_eq!(day.saved[0].ms, 1000);
-        assert_eq!(day.running.as_ref().unwrap().ms, 1000);
+        assert_eq!(day.running[0].ms, 1000);
         assert_eq!(
             chart.rhythm.iter().flatten().sum::<u64>(),
             2000,
@@ -1795,5 +1937,130 @@ mod tests {
             (report.saved_ms, report.running_ms, report.parallel_ms),
             (4_000, 6_000, 4_000)
         );
+    }
+    #[test]
+    fn charts_with_overlap_follow_the_report_and_keep_each_interval_in_a_free_lane() {
+        for (zone, from, through) in [
+            ("UTC", "2026-01-01", "2026-01-06"),
+            ("America/New_York", "2026-03-06", "2026-03-10"),
+            ("Australia/Lord_Howe", "2026-04-03", "2026-04-07"),
+        ] {
+            let whole = range(from, through, zone);
+            let (begin, end) = (whole.start_ms, whole.end_ms);
+            for exact in [true, false] {
+                let context = format!("{zone} {from}..{through}, exact {exact}");
+                let mut rng = Sequence(zone.len() as u64 ^ 0xc4a7 ^ u64::from(exact));
+                let mut records = lanes(&mut rng, begin - 18_000_000, end + 18_000_000, exact);
+                let middle = begin + (end - begin) / 2;
+                for record in &mut records {
+                    let project = record.activity.project.as_ref().map(|p| p.id);
+                    if project == Some(2) && record.start_ms <= middle && middle < record.end_ms {
+                        record.state = State::Running;
+                    }
+                }
+                let report = compute(whole.clone(), records.clone(), 0);
+                let chart = report.chart.as_ref().unwrap();
+                let active: Vec<&Record> = records
+                    .iter()
+                    .filter(|r| r.state != State::Review)
+                    .collect();
+                // Days and the rhythm count each moment once, as the report does.
+                let covered = report.saved_ms + report.running_ms;
+                assert_eq!(
+                    chart.days.iter().map(ChartDay::total_ms).sum::<u64>(),
+                    covered,
+                    "{context}"
+                );
+                assert_eq!(
+                    chart.days.iter().map(|d| d.parallel_ms).sum::<u64>(),
+                    report.parallel_ms,
+                    "{context}"
+                );
+                assert_eq!(
+                    chart.rhythm.iter().flatten().sum::<u64>(),
+                    covered,
+                    "{context}"
+                );
+                for (row, day) in chart.days.iter().zip(&whole.days) {
+                    let (start, end) = (day.start_ms, day.end_ms);
+                    assert_eq!(row.total_ms(), covered_ms(&active, start, end), "{context}");
+                    if exact {
+                        assert_eq!(
+                            row.total_ms(),
+                            depth_ms(&active, start, end, 1),
+                            "{context}"
+                        );
+                        assert_eq!(
+                            row.parallel_ms,
+                            depth_ms(&active, start, end, 2),
+                            "{context}"
+                        );
+                    }
+                    // Each project's part is its own time, and the scaled parts fill the column.
+                    for part in &row.saved {
+                        let mine: Vec<&Record> = active
+                            .iter()
+                            .copied()
+                            .filter(|r| {
+                                r.state == State::Saved
+                                    && r.activity.project.as_ref().map(|p| p.id) == part.project
+                            })
+                            .collect();
+                        assert_eq!(part.ms, covered_ms(&mine, start, end), "{context}");
+                    }
+                    let sum: u64 = row.parts().map(|(part, _)| part.ms).sum();
+                    assert!(sum >= row.total_ms(), "{context}");
+                    let ends = row.scaled_ends();
+                    assert!(ends.windows(2).all(|w| w[0] <= w[1]), "{context}");
+                    assert_eq!(
+                        ends.last().copied().unwrap_or(0),
+                        row.total_ms(),
+                        "{context}"
+                    );
+                }
+                if exact && zone == "UTC" {
+                    for (weekday, hours) in chart.rhythm.iter().enumerate() {
+                        let most = u64::from(chart.weekday_counts[weekday]) * 3_600_000;
+                        assert!(hours.iter().all(|&ms| ms <= most), "an hour holds an hour");
+                    }
+                }
+                for series in &chart.series {
+                    let mine: Vec<&Record> = active
+                        .iter()
+                        .copied()
+                        .filter(|r| r.activity.project.as_ref().map(|p| p.id) == series.project)
+                        .collect();
+                    assert_eq!(series.total_ms, covered_ms(&mine, begin, end), "{context}");
+                }
+                // Segments that share a lane never overlap in time, and overlap needs lanes.
+                assert!(chart.days.iter().any(|day| day.lanes > 1), "{context}");
+                for (index, (row, day)) in chart.days.iter().zip(&whole.days).enumerate() {
+                    let mut taken: Vec<(usize, i64, i64)> = chart
+                        .segments
+                        .iter()
+                        .filter(|s| s.day == index)
+                        .map(|s| {
+                            let r = &chart.sessions[&s.session];
+                            (
+                                s.lane,
+                                r.start_ms.max(day.start_ms),
+                                r.end_ms.min(day.end_ms),
+                            )
+                        })
+                        .collect();
+                    taken.sort_unstable();
+                    assert!(
+                        taken
+                            .windows(2)
+                            .all(|w| w[0].0 != w[1].0 || w[0].2 <= w[1].1),
+                        "{context} {}",
+                        day.date
+                    );
+                    let used = taken.iter().map(|s| s.0 + 1).max().unwrap_or(1);
+                    assert_eq!(row.lanes, used, "{context}");
+                    assert!(row.lanes <= 4, "four activities need at most four lanes");
+                }
+            }
+        }
     }
 }

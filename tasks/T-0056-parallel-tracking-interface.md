@@ -1,6 +1,6 @@
 # T-0056: Parallel Tracking: Window, Tray and Release
 
-Status: backlog.
+Status: ready.
 Dependencies: T-0053, T-0054, T-0055.
 
 ## Goal
@@ -34,4 +34,4 @@ Not started.
 
 ## Handoff
 
-Waits for T-0053 to T-0055.
+T-0053 to T-0055 are done. The desktop check should also look at the charts with overlap (T-0055).

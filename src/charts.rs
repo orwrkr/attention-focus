@@ -229,15 +229,23 @@ struct Timeline {
     labels: f32,
     totals: f32,
     top: f32,
-    row: f32,
+    /// Where each day's row starts, and after the last one where the rows end. A row holds its
+    /// lanes and the gap below them.
+    tops: Vec<f32>,
+    /// The height of one lane.
     bar: f32,
+    gap: f32,
 }
 impl Timeline {
     const COMPACT_ROWS: usize = 14;
+    /// Space between the lanes of a day whose intervals overlap.
+    const LANE_GAP: f32 = 2.0;
 
-    fn height(rows: usize) -> f32 {
-        let (bar, gap) = Self::bar_and_gap(rows);
-        20.0 + (bar + gap) * rows as f32 + 2.0
+    /// `lanes` holds the number of lanes of each day.
+    fn height(lanes: &[usize]) -> f32 {
+        let (bar, gap) = Self::bar_and_gap(lanes.len());
+        let rows: f32 = lanes.iter().map(|&n| Self::band(bar, n) + gap).sum();
+        20.0 + rows + 2.0
     }
     fn bar_and_gap(rows: usize) -> (f32, f32) {
         match rows {
@@ -246,8 +254,22 @@ impl Timeline {
             _ => (11.0, 4.0),
         }
     }
-    fn new(rect: Rect, rows: usize) -> Self {
+    /// The height of a day's lanes together.
+    fn band(bar: f32, lanes: usize) -> f32 {
+        let lanes = lanes.max(1) as f32;
+        bar * lanes + Self::LANE_GAP * (lanes - 1.0)
+    }
+    fn new(rect: Rect, lanes: &[usize]) -> Self {
+        let rows = lanes.len();
         let (bar, gap) = Self::bar_and_gap(rows);
+        let top = rect.top() + 20.0;
+        let mut tops = Vec::with_capacity(rows + 1);
+        let mut y = top;
+        for &n in lanes {
+            tops.push(y);
+            y += Self::band(bar, n) + gap;
+        }
+        tops.push(y);
         Self {
             rect,
             labels: if rows > Self::COMPACT_ROWS {
@@ -256,9 +278,10 @@ impl Timeline {
                 74.0
             },
             totals: 56.0,
-            top: rect.top() + 20.0,
-            row: bar + gap,
+            top,
+            tops,
             bar,
+            gap,
         }
     }
     fn x(&self, minute: f32) -> f32 {
@@ -266,17 +289,33 @@ impl Timeline {
         left + minute / 1440.0 * (self.rect.width() - self.labels - self.totals).max(1.0)
     }
     fn row_top(&self, row: usize) -> f32 {
-        self.top + row as f32 * self.row
+        self.tops[row]
+    }
+    /// The height of a row's lanes, without the gap below them.
+    fn row_height(&self, row: usize) -> f32 {
+        self.tops[row + 1] - self.tops[row] - self.gap
+    }
+    /// The row at a height, including the gap below it.
+    fn row_at(&self, y: f32) -> Option<usize> {
+        let rows = self.tops.len() - 1;
+        let after = self.tops[..rows].partition_point(|&top| top <= y);
+        (after > 0 && y < self.tops[rows]).then(|| after - 1)
     }
     /// One point of space on each side keeps touching sessions visibly separate.
     fn mark(&self, segment: &ChartSegment) -> Rect {
         let left = self.x(segment.start_minute) + 1.0;
         let right = (self.x(segment.end_minute) - 1.0).max(left + least_width(segment.state));
-        let top = self.row_top(segment.day);
+        let top = self.row_top(segment.day) + segment.lane as f32 * (self.bar + Self::LANE_GAP);
         Rect::from_min_max(egui::pos2(left, top), egui::pos2(right, top + self.bar))
     }
     /// The target is larger than the mark, since a short session is only a sliver.
     fn at<'a>(&self, pointer: Pos2, segments: &'a [ChartSegment]) -> Option<&'a ChartSegment> {
+        let distance = |segment: &ChartSegment| {
+            let mark = self.mark(segment);
+            let outside = |at: f32, low: f32, high: f32| (low - at).max(at - high).max(0.0);
+            outside(pointer.x, mark.left(), mark.right())
+                + outside(pointer.y, mark.top(), mark.bottom())
+        };
         segments
             .iter()
             .filter(|segment| {
@@ -286,17 +325,7 @@ impl Timeline {
                     && pointer.x >= mark.left() - 3.0
                     && pointer.x <= mark.right() + 3.0
             })
-            .min_by(|a, b| {
-                let distance = |segment: &ChartSegment| {
-                    let mark = self.mark(segment);
-                    if pointer.x < mark.left() {
-                        mark.left() - pointer.x
-                    } else {
-                        (pointer.x - mark.right()).max(0.0)
-                    }
-                };
-                distance(a).total_cmp(&distance(b))
-            })
+            .min_by(|a, b| distance(a).total_cmp(&distance(b)))
     }
 }
 
@@ -352,6 +381,13 @@ enum Target {
     Interval(i64),
     Empty(usize, f32),
 }
+/// Whether no interval of the day covers the minute. A draft goes only there, so it is allowed
+/// whatever its activity and whether or not parallel tracking is on.
+pub(crate) fn free(day: usize, minute: f32, segments: &[ChartSegment]) -> bool {
+    !segments
+        .iter()
+        .any(|s| s.day == day && s.start_minute < minute && minute < s.end_minute)
+}
 /// A new draft starts on a five-minute boundary and stops before the next mark or day end.
 pub(crate) fn empty_interval(day: usize, minute: f32, segments: &[ChartSegment]) -> (f32, f32) {
     let on_day = || segments.iter().filter(|s| s.day == day);
@@ -371,7 +407,8 @@ fn timeline(ui: &mut egui::Ui, chart: &Chart, styles: &Styles, ink: Ink) -> Opti
     let rows = chart.days.len();
     // Tall enough for a whole month without a second scroll bar.
     crate::ui_support::inner_area("chart-timeline", 490.0).show(ui, |ui| {
-        let size = vec2(ui.available_width(), Timeline::height(rows));
+        let lanes: Vec<usize> = chart.days.iter().map(|day| day.lanes).collect();
+        let size = vec2(ui.available_width(), Timeline::height(&lanes));
         let (rect, response) = ui.allocate_exact_size(size, Sense::CLICK);
         let painter = ui.painter_at(rect);
         let width_of = |text: String| painter.layout_no_wrap(text, small(), ink.muted).size().x;
@@ -393,7 +430,7 @@ fn timeline(ui: &mut egui::Ui, chart: &Chart, styles: &Styles, ink: Ink) -> Opti
             .iter()
             .map(|day| width_of(hm(day.total_ms())))
             .fold(0.0, f32::max);
-        let mut layout = Timeline::new(rect, rows);
+        let mut layout = Timeline::new(rect, &lanes);
         layout.labels = layout.labels.max(widest_date + 8.0);
         layout.totals = layout.totals.max(widest_total + 8.0);
         for hour in (0..=24).step_by(6) {
@@ -419,10 +456,10 @@ fn timeline(ui: &mut egui::Ui, chart: &Chart, styles: &Styles, ink: Ink) -> Opti
         let visible = ui.clip_rect();
         for (row, day) in chart.days.iter().enumerate() {
             let top = layout.row_top(row);
-            if top > visible.bottom() || top + layout.row < visible.top() {
+            if top > visible.bottom() || layout.row_top(row + 1) < visible.top() {
                 continue;
             }
-            let middle = top + layout.bar / 2.0;
+            let middle = top + layout.row_height(row) / 2.0;
             let label = if rows > Timeline::COMPACT_ROWS {
                 &day.short_label
             } else {
@@ -462,17 +499,12 @@ fn timeline(ui: &mut egui::Ui, chart: &Chart, styles: &Styles, ink: Ink) -> Opti
         {
             let target = if let Some(segment) = layout.at(pointer, &chart.segments) {
                 Some(Target::Interval(segment.session))
-            } else if pointer.x >= layout.x(0.0)
-                && pointer.x <= layout.x(1440.0)
-                && pointer.y >= layout.top
-            {
-                let day = ((pointer.y - layout.top) / layout.row) as usize;
-                (day < rows).then(|| {
-                    Target::Empty(
-                        day,
-                        ((pointer.x - layout.x(0.0)) / (layout.x(1440.0) - layout.x(0.0)) * 1440.0)
-                            .clamp(0.0, 1439.0),
-                    )
+            } else if pointer.x >= layout.x(0.0) && pointer.x <= layout.x(1440.0) {
+                layout.row_at(pointer.y).and_then(|day| {
+                    let minute = ((pointer.x - layout.x(0.0)) / (layout.x(1440.0) - layout.x(0.0))
+                        * 1440.0)
+                        .clamp(0.0, 1439.0);
+                    free(day, minute, &chart.segments).then_some(Target::Empty(day, minute))
                 })
             } else {
                 None
@@ -513,7 +545,7 @@ fn timeline(ui: &mut egui::Ui, chart: &Chart, styles: &Styles, ink: Ink) -> Opti
                         &painter,
                         Rect::from_min_max(
                             egui::pos2(layout.x(start), layout.row_top(day)),
-                            egui::pos2(layout.x(end), layout.row_top(day) + layout.bar),
+                            egui::pos2(layout.x(end), layout.row_top(day) + layout.row_height(day)),
                         ),
                         ink,
                     );
@@ -607,18 +639,15 @@ impl Columns {
         (column < self.count).then_some(column)
     }
     /// Stacked parts from the baseline up, largest project first, leaving a gap between them.
+    /// The column is as tall as the day's total, and where projects overlap their parts share
+    /// it in proportion to their full time (ADR-0045).
     fn stack(&self, column: usize, day: &ChartDay) -> Vec<(Option<i64>, State, Rect)> {
         let (center, half) = (self.center(column), self.width() / 2.0);
         let mut below = 0;
         let mut parts = Vec::new();
-        let items = day
-            .saved
-            .iter()
-            .map(|part| (part, State::Saved))
-            .chain(day.running.iter().map(|part| (part, State::Running)));
-        for (part, state) in items {
+        for ((part, state), end) in day.parts().zip(day.scaled_ends()) {
             let lower = self.y(below);
-            below = below.saturating_add(part.ms);
+            below = end;
             let upper = self.y(below);
             let gap = if parts.is_empty() { 0.0 } else { 2.0 };
             let least = if state == State::Saved {
@@ -652,13 +681,19 @@ fn day_details(ui: &mut egui::Ui, day: &ChartDay, styles: &Styles) {
             ],
         ));
     }
-    if let Some(part) = &day.running {
+    for part in &day.running {
         ui.label(tf(
             "charts.part_running",
             &[
                 ("title", &styles.logical_title(part.project)),
                 ("duration", &hours_minutes(part.ms)),
             ],
+        ));
+    }
+    if day.parallel_ms > 0 {
+        ui.label(tf(
+            "reports.parallel",
+            &[("duration", &hours_minutes(day.parallel_ms))],
         ));
     }
     if day.review_ms > 0 {
@@ -808,6 +843,12 @@ fn split_bar(ui: &mut egui::Ui, day: &ChartDay, styles: &Styles, ink: Ink) {
             ("duration", &hours_minutes(total)),
         ],
     ));
+    if day.parallel_ms > 0 {
+        ui.small(tf(
+            "reports.parallel",
+            &[("duration", &hours_minutes(day.parallel_ms))],
+        ));
+    }
     if day.review_ms > 0 {
         ui.small(tf(
             "reports.interrupted",
@@ -822,13 +863,13 @@ fn split_bar(ui: &mut egui::Ui, day: &ChartDay, styles: &Styles, ink: Ink) {
     let painter = ui.painter_at(rect);
     let mut left = rect.left();
     let mut hovered = None;
-    let items = day
-        .saved
-        .iter()
-        .map(|part| (part, State::Saved))
-        .chain(day.running.iter().map(|part| (part, State::Running)));
-    for (part, state) in items {
-        let width = part.ms as f32 / total as f32 * rect.width();
+    // Shares of the parts' full time, which add up to more than the day where projects overlap.
+    let sum = day
+        .parts()
+        .fold(0u64, |sum, (part, _)| sum.saturating_add(part.ms))
+        .max(1);
+    for (part, state) in day.parts() {
+        let width = part.ms as f32 / sum as f32 * rect.width();
         let outer = Rect::from_min_size(egui::pos2(left, rect.top()), vec2(width, rect.height()));
         let mark = split_mark(outer, state, rect);
         paint_mark(
@@ -838,7 +879,7 @@ fn split_bar(ui: &mut egui::Ui, day: &ChartDay, styles: &Styles, ink: Ink) {
             state,
             CornerRadius::same(4),
         );
-        let share = format!("{}%", (part.ms as f32 / total as f32 * 100.0).round());
+        let share = format!("{}%", (part.ms as f32 / sum as f32 * 100.0).round());
         let label = painter.layout_no_wrap(share, small(), contrast_on(styles.color(part.project)));
         if state == State::Saved && label.size().x + 12.0 <= mark.width() {
             let at = egui::pos2(mark.left() + 6.0, mark.center().y - label.size().y / 2.0);
@@ -862,7 +903,7 @@ fn split_bar(ui: &mut egui::Ui, day: &ChartDay, styles: &Styles, ink: Ink) {
                 &[
                     (
                         "percent",
-                        &format!("{:.0}", part.ms as f32 / total as f32 * 100.0),
+                        &format!("{:.0}", part.ms as f32 / sum as f32 * 100.0),
                     ),
                     ("day", &day.long_label),
                 ],
@@ -1165,24 +1206,41 @@ mod tests {
             project: Some(1),
             task: None,
             state: State::Saved,
+            lane: 0,
+        }
+    }
+    /// A day whose parts do not overlap, so its total is their sum.
+    trait Summed {
+        fn summed(self) -> Self;
+    }
+    impl Summed for ChartDay {
+        fn summed(mut self) -> Self {
+            self.covered_ms = self.parts().map(|(part, _)| part.ms).sum();
+            self
         }
     }
     fn sample_chart() -> Chart {
-        let day = |long: &str, short: &str, alpha: u64, beta: u64| ChartDay {
-            long_label: long.into(),
-            short_label: short.into(),
-            saved: vec![
-                ChartPart {
-                    project: Some(1),
-                    ms: alpha,
-                },
-                ChartPart {
-                    project: Some(2),
-                    ms: beta,
-                },
-            ],
-            running: None,
-            review_ms: 0,
+        let day = |long: &str, short: &str, alpha: u64, beta: u64| {
+            ChartDay {
+                long_label: long.into(),
+                short_label: short.into(),
+                saved: vec![
+                    ChartPart {
+                        project: Some(1),
+                        ms: alpha,
+                    },
+                    ChartPart {
+                        project: Some(2),
+                        ms: beta,
+                    },
+                ],
+                running: Vec::new(),
+                review_ms: 0,
+                covered_ms: 0,
+                parallel_ms: 0,
+                lanes: 1,
+            }
+            .summed()
         };
         let mut rhythm = [[0; 24]; 7];
         rhythm[0][9] = 3_600_000;
@@ -1333,7 +1391,7 @@ mod tests {
     #[test]
     fn timeline_places_the_day_on_a_midnight_to_midnight_axis() {
         let rect = Rect::from_min_size(egui::pos2(10.0, 20.0), vec2(700.0, 200.0));
-        let layout = Timeline::new(rect, 7);
+        let layout = Timeline::new(rect, &[1; 7]);
         assert_eq!(layout.x(0.0), 84.0);
         assert_eq!(layout.x(1440.0), 654.0);
         let morning = layout.mark(&segment(2, 720.0, 780.0));
@@ -1346,16 +1404,16 @@ mod tests {
         assert!(next.left() - morning.right() >= 1.9);
         assert!(layout.mark(&segment(0, 600.0, 600.1)).width() >= 1.4);
         // Rows shrink and labels shorten for long periods, and a single day stays roomy.
-        assert_eq!(Timeline::new(rect, 30).bar, 11.0);
-        assert_eq!(Timeline::new(rect, 30).labels, 44.0);
-        assert_eq!(Timeline::new(rect, 1).bar, 24.0);
-        assert!(Timeline::height(92) > Timeline::height(7));
+        assert_eq!(Timeline::new(rect, &[1; 30]).bar, 11.0);
+        assert_eq!(Timeline::new(rect, &[1; 30]).labels, 44.0);
+        assert_eq!(Timeline::new(rect, &[1]).bar, 24.0);
+        assert!(Timeline::height(&[1; 92]) > Timeline::height(&[1; 7]));
     }
 
     #[test]
     fn unfinished_marks_stay_wide_enough_to_look_unfinished() {
         let rect = Rect::from_min_size(Pos2::ZERO, vec2(344.0, 200.0));
-        let layout = Timeline::new(rect, 7);
+        let layout = Timeline::new(rect, &[1; 7]);
         for state in [State::Running, State::Review] {
             let mut short = segment(0, 600.0, 600.5);
             short.state = state;
@@ -1369,9 +1427,13 @@ mod tests {
             long_label: String::new(),
             short_label: String::new(),
             saved: vec![part(14_400_000)],
-            running: Some(part(1000)),
+            running: vec![part(1000)],
             review_ms: 0,
-        };
+            covered_ms: 0,
+            parallel_ms: 0,
+            lanes: 1,
+        }
+        .summed();
         let columns = Columns::new(
             Rect::from_min_size(Pos2::ZERO, vec2(344.0, 210.0)),
             2,
@@ -1413,7 +1475,7 @@ mod tests {
     #[test]
     fn timeline_hover_finds_the_nearest_session_on_the_right_row_only() {
         let rect = Rect::from_min_size(Pos2::ZERO, vec2(700.0, 200.0));
-        let layout = Timeline::new(rect, 3);
+        let layout = Timeline::new(rect, &[1; 3]);
         let segments = [
             segment(0, 600.0, 660.0),
             segment(1, 600.0, 660.0),
@@ -1777,15 +1839,21 @@ mod tests {
         const TOTAL: u64 = 45_000_000;
         for width in [344.0, 420.0, 544.0, 620.0, 684.0, 1000.0] {
             for count in [2, 7, 10, 12, 14, 15, 30, 92] {
-                let days = (0..count).map(|_| ChartDay {
-                    long_label: "Wed 30 Sep".into(),
-                    short_label: "Wed 30".into(),
-                    saved: vec![ChartPart {
-                        project: Some(1),
-                        ms: TOTAL,
-                    }],
-                    running: None,
-                    review_ms: 0,
+                let days = (0..count).map(|_| {
+                    ChartDay {
+                        long_label: "Wed 30 Sep".into(),
+                        short_label: "Wed 30".into(),
+                        saved: vec![ChartPart {
+                            project: Some(1),
+                            ms: TOTAL,
+                        }],
+                        running: Vec::new(),
+                        review_ms: 0,
+                        covered_ms: 0,
+                        parallel_ms: 0,
+                        lanes: 1,
+                    }
+                    .summed()
                 });
                 let chart = Chart {
                     days: days.collect(),
@@ -1840,15 +1908,21 @@ mod tests {
             for count in [2, 14, 30, 92] {
                 for largest_at in [0, 1, count - 1] {
                     for (most, other) in cases {
-                        let days = (0..count).map(|index| ChartDay {
-                            long_label: "Wed 30 Sep".into(),
-                            short_label: "Wed 30".into(),
-                            saved: vec![ChartPart {
-                                project: Some(1),
-                                ms: if index == largest_at { most } else { other },
-                            }],
-                            running: None,
-                            review_ms: 0,
+                        let days = (0..count).map(|index| {
+                            ChartDay {
+                                long_label: "Wed 30 Sep".into(),
+                                short_label: "Wed 30".into(),
+                                saved: vec![ChartPart {
+                                    project: Some(1),
+                                    ms: if index == largest_at { most } else { other },
+                                }],
+                                running: Vec::new(),
+                                review_ms: 0,
+                                covered_ms: 0,
+                                parallel_ms: 0,
+                                lanes: 1,
+                            }
+                            .summed()
                         });
                         let chart = Chart {
                             days: days.collect(),
@@ -1901,6 +1975,7 @@ mod tests {
         let mut chart = sample_chart();
         chart.days.truncate(1);
         chart.days[0].saved.truncate(1);
+        chart.days[0] = chart.days[0].clone().summed();
         chart.days[0].review_ms = 1_800_000;
         chart.segments.truncate(1);
         chart.segments.push(ChartSegment {
@@ -1926,6 +2001,7 @@ mod tests {
         );
         // A day with only review time says so, and draws no empty bar.
         chart.days[0].saved.clear();
+        chart.days[0] = chart.days[0].clone().summed();
         let mut review = Harness::new(chart, View::Days);
         review.frame(vec![], 0.0);
         let texts = Harness::texts(&review.frame(vec![], 0.1));
@@ -2007,9 +2083,13 @@ mod tests {
                             long_label: crate::i18n::long_date(2, 30, 8),
                             short_label: crate::i18n::short_date(2, 30),
                             saved: vec![total(12)],
-                            running: None,
+                            running: Vec::new(),
                             review_ms: 0,
-                        };
+                            covered_ms: 0,
+                            parallel_ms: 0,
+                            lanes: 1,
+                        }
+                        .summed();
                         2
                     ],
                     series: vec![ChartSeries {
@@ -2110,5 +2190,80 @@ mod tests {
             Harness::first_series_marks(&output).is_empty(),
             "neither is drawn as a solid fill"
         );
+    }
+    #[test]
+    fn overlapping_intervals_get_lanes_inside_a_taller_row() {
+        let rect = Rect::from_min_size(egui::pos2(10.0, 20.0), vec2(700.0, 300.0));
+        let layout = Timeline::new(rect, &[1, 3, 1]);
+        let lane = |lane: usize, start: f32, end: f32| ChartSegment {
+            lane,
+            ..segment(1, start, end)
+        };
+        let segments = [
+            lane(0, 600.0, 720.0),
+            lane(1, 630.0, 700.0),
+            lane(2, 640.0, 650.0),
+        ];
+        let marks: Vec<Rect> = segments.iter().map(|s| layout.mark(s)).collect();
+        assert_eq!(marks[0].top(), layout.row_top(1));
+        assert!(marks[1].top() - marks[0].bottom() >= Timeline::LANE_GAP - 0.01);
+        assert!(marks[2].bottom() <= layout.row_top(1) + layout.row_height(1) + 0.01);
+        assert!(
+            layout.row_top(2) > marks[2].bottom(),
+            "the next day starts below the lanes"
+        );
+        assert!(Timeline::height(&[1, 3, 1]) > Timeline::height(&[1, 1, 1]));
+        // Hover and menus reach every lane, even where the marks overlap in time.
+        for (segment, mark) in segments.iter().zip(&marks) {
+            let at = egui::pos2(layout.x(645.0), mark.center().y);
+            assert_eq!(layout.at(at, &segments).unwrap().lane, segment.lane);
+        }
+        // Every height belongs to one row, including the gap below it.
+        assert_eq!(layout.row_at(layout.row_top(0)), Some(0));
+        assert_eq!(layout.row_at(marks[2].bottom() + 1.0), Some(1));
+        assert_eq!(layout.row_at(layout.row_top(2) + 1.0), Some(2));
+        assert_eq!(layout.row_at(layout.row_top(0) - 1.0), None);
+        assert_eq!(layout.row_at(layout.tops[3] + 1.0), None);
+        // A draft starts only where no interval is.
+        assert!(!free(1, 645.0, &segments));
+        assert!(free(1, 590.0, &segments));
+        assert!(free(0, 645.0, &segments));
+    }
+
+    #[test]
+    fn overlapping_projects_share_their_column_in_proportion_to_their_full_time() {
+        let hour = 3_600_000;
+        let part = |project, ms| ChartPart {
+            project: Some(project),
+            ms,
+        };
+        // Alpha and Beta ran two hours each with one hour together: three hours in the day.
+        let day = ChartDay {
+            long_label: "Mon 26 Oct".into(),
+            short_label: "Mon 26".into(),
+            saved: vec![part(1, 2 * hour), part(2, 2 * hour)],
+            running: Vec::new(),
+            review_ms: 0,
+            covered_ms: 3 * hour,
+            parallel_ms: hour,
+            lanes: 2,
+        };
+        assert_eq!(day.scaled_ends(), [3 * hour / 2, 3 * hour]);
+        let columns = Columns::new(
+            Rect::from_min_size(Pos2::ZERO, vec2(344.0, Columns::HEIGHT)),
+            2,
+            3 * hour,
+        );
+        let parts = columns.stack(0, &day);
+        assert_eq!(parts[0].2.top(), columns.y(3 * hour / 2));
+        assert_eq!(parts[1].2.top(), columns.y(3 * hour));
+        let mut chart = sample_chart();
+        chart.days = vec![day];
+        let mut single = Harness::new(chart, View::Days);
+        single.frame(vec![], 0.0);
+        let texts = Harness::texts(&single.frame(vec![], 0.1));
+        assert!(texts.iter().any(|t| t == "Mon 26 Oct: 3h"), "{texts:?}");
+        assert!(texts.iter().any(|t| t == "With more than one activity: 1h"));
+        assert_eq!(texts.iter().filter(|t| *t == "50%").count(), 2, "{texts:?}");
     }
 }
