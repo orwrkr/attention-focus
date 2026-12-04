@@ -78,7 +78,7 @@
   "tray.tooltip_unavailable": "利用できません",
   "tray.tooltip_review": "承認待ちの中断時間",
   "tray.tooltip_project": "プロジェクト: {name}",
-  "tray.tooltip_tracks": "実行中: {name}",
+  "tray.tooltip_tracks": "実行中 ({number}): {name}",
   "counters.current_interval": "現在の区間",
   "counters.today_project": "今日のプロジェクト",
   "counters.today_all": "今日 - 全プロジェクト",

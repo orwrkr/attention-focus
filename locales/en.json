@@ -80,7 +80,7 @@
   "tray.tooltip_unavailable": "unavailable",
   "tray.tooltip_review": "Interrupted time to accept",
   "tray.tooltip_project": "Project: {name}",
-  "tray.tooltip_tracks": "Running: {name}",
+  "tray.tooltip_tracks": "Running ({number}): {name}",
   "counters.current_interval": "Current interval",
   "counters.today_project": "Today for project",
   "counters.today_all": "Today - all projects",

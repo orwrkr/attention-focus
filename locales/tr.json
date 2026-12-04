@@ -80,7 +80,7 @@
   "tray.tooltip_unavailable": "kullanılamıyor",
   "tray.tooltip_review": "Kabul edilecek yarıda kesilen süre",
   "tray.tooltip_project": "Proje: {name}",
-  "tray.tooltip_tracks": "Çalışıyor: {name}",
+  "tray.tooltip_tracks": "Çalışıyor ({number}): {name}",
   "counters.current_interval": "Geçerli aralık",
   "counters.today_project": "Proje için bugün",
   "counters.today_all": "Bugün - tüm projeler",

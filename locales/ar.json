@@ -88,7 +88,7 @@
   "tray.tooltip_unavailable": "غير متاح",
   "tray.tooltip_review": "وقت منقطع بانتظار القبول",
   "tray.tooltip_project": "المشروع: {name}",
-  "tray.tooltip_tracks": "قيد التشغيل: {name}",
+  "tray.tooltip_tracks": "قيد التشغيل ({number}): {name}",
   "counters.current_interval": "الفترة الحالية",
   "counters.today_project": "اليوم للمشروع",
   "counters.today_all": "اليوم - كل المشاريع",

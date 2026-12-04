@@ -78,7 +78,7 @@
   "tray.tooltip_unavailable": "不可用",
   "tray.tooltip_review": "有待接受的中断时间",
   "tray.tooltip_project": "项目：{name}",
-  "tray.tooltip_tracks": "进行中：{name}",
+  "tray.tooltip_tracks": "进行中（{number}）：{name}",
   "counters.current_interval": "当前时段",
   "counters.today_project": "项目今天",
   "counters.today_all": "今天 - 所有项目",

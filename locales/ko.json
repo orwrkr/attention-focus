@@ -78,7 +78,7 @@
   "tray.tooltip_unavailable": "사용할 수 없음",
   "tray.tooltip_review": "수락할 중단된 시간 있음",
   "tray.tooltip_project": "프로젝트: {name}",
-  "tray.tooltip_tracks": "진행 중: {name}",
+  "tray.tooltip_tracks": "진행 중 ({number}): {name}",
   "counters.current_interval": "현재 구간",
   "counters.today_project": "오늘 (프로젝트)",
   "counters.today_all": "오늘 - 모든 프로젝트",

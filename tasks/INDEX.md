@@ -57,15 +57,15 @@
 | [T-0053](T-0053-parallel-tracking-engine.md) | done | Parallel Tracking: Storage and Engine | ADR-0045 |
 | [T-0054](T-0054-covered-time-totals.md) | done | Parallel Tracking: Covered-Time Totals | T-0053 |
 | [T-0055](T-0055-overlapping-charts.md) | done | Parallel Tracking: Charts With Overlap | T-0054 |
-| [T-0056](T-0056-parallel-tracking-interface.md) | in progress | Parallel Tracking: Window, Tray and Release | T-0053; T-0054; T-0055 |
+| [T-0056](T-0056-parallel-tracking-interface.md) | done | Parallel Tracking: Window, Tray and Release | T-0053; T-0054; T-0055 |
 | [T-0057](T-0057-tray-update-timeouts.md) | done | Tray Updates That Time Out While the System Is Busy | T-0007; T-0021 |
 
 Task template: `templates/TASK.md` from the repository root.
 
 Next check: the project panel (T-0035), native tray activation (T-0031) and a real midnight
 crossing (T-0032, T-0033) in Development, using fresh desktop permission.
-Next task: [T-0056](T-0056-parallel-tracking-interface.md), the last of four for parallel tracking
-(ADR-0045), released together as 0.27.0 after T-0056.
+Release 0.27.0, with parallel tracking (T-0053 to T-0056, ADR-0045) and T-0057, is built and verified
+locally; tagging and publishing it need the owner's instruction.
 Next steps: publishing through [T-0034](T-0034-public-release-readiness.md) and then
 [T-0037](T-0037-code-signing.md) needs the owner. T-0002 remains a separate desktop acceptance gate and does not authorize disruptive
 system tests.

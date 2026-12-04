@@ -61,14 +61,14 @@ upgrades before it.
 
 **Interface.** The window lists the running tracks, each with its time and a Stop button, and the main
 button starts the selected activity beside them. The tray icon shows tracking while any track runs, its
-tooltip names them within the Windows limit of 127 characters, and a double click stops every track, or
-starts the selected activity when none runs. The timeline draws overlapping intervals in separate lanes of
-a day, and the other charts show covered time as their totals. In By day a column is as tall as the day's
-covered time, and where projects overlap their parts share it in proportion to each project's full time,
-as the owner chose on 2026-12-04, rather than by the interval that started first, which would give
-background work the time spent on what was started later; the single-day bar shows the same shares. A
-draft added on empty timeline space starts only where no interval is. The details belong to T-0055 and
-T-0056.
+tooltip counts and names them within the Windows limit of 127 characters, without one session time, and a
+double click stops every track, or starts the selected activity when none runs. The timeline draws
+overlapping intervals in separate lanes of a day, and the other charts show covered time as their totals.
+In By day a column is as tall as the day's covered time, and where projects overlap their parts share it
+in proportion to each project's full time, as the owner chose on 2026-12-04, rather than by the interval
+that started first, which would give background work the time spent on what was started later; the
+single-day bar shows the same shares. A draft added on empty timeline space starts only where no interval
+is. The details belong to T-0055 and T-0056.
 
 ## Alternatives
 

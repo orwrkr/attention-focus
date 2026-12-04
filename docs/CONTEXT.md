@@ -4,14 +4,15 @@ Updated: 2026-12-04. History lives in Git and the task cards, and decisions in t
 
 ## Current state
 
-A local Windows tray application in Rust, using egui/eframe, tray-icon and bundled SQLite.
-Current release: 0.26.8 (2026-12-02), with T-0052. 0.26.7 (2026-12-02) held T-0048 to T-0051, and 0.26.5
-(2026-11-09) T-0046 and T-0047; 0.26.3 was the first published release (2026-11-06). 0.26.4, built with
-T-0046 alone, and 0.26.6, built with T-0048 to T-0050, were never published. The owner runs 0.26.8 as
-Production since 2026-12-02, by their report; 0.26.3 upgraded the real history to schema five, and 0.26.5
-switched it to the write-ahead log, confirmed from the file header. The application owns its
-project and task list (ADR-0031); MetaPlan is gone, apart from the conversion of older history in
-`src/tracking/migrate.rs`.
+A local Windows tray application in Rust, using egui/eframe, tray-icon and bundled SQLite. Current
+release: 0.26.8 (2026-12-02), with T-0052. 0.27.0, with parallel tracking (T-0053 to T-0056) and T-0057,
+is built and verified locally (2026-12-04) but not tagged or published. 0.26.7 (2026-12-02) held T-0048
+to T-0051, and 0.26.5 (2026-11-09) T-0046 and T-0047; 0.26.3 was the first published release
+(2026-11-06). 0.26.4, built with T-0046 alone, and 0.26.6, built with T-0048 to T-0050, were never
+published. The owner runs 0.26.8 as Production since 2026-12-02, by their report; 0.26.3 upgraded the
+real history to schema five, and 0.26.5 switched it to the write-ahead log, confirmed from the file
+header. The application owns its project and task list (ADR-0031); MetaPlan is gone, apart from the
+conversion of older history in `src/tracking/migrate.rs`.
 
 Recent work:
 
@@ -24,6 +25,9 @@ Recent work:
   keep each activity's full time; the report states the time with more than one activity running.
 - T-0055: charts with overlap: lanes on the timeline, covered time in By day and the weekly rhythm,
   and By day parts in proportion to each project's full time, as the owner chose.
+- T-0056: the option in Settings, the Running activities list with Stop and Stop all, the main button
+  that follows the selection, the tray's Stop all tracking and a tooltip that counts and names the
+  tracks; checked in the Development window and tray with the owner's permission. ReportLab 5.1.2.
 - T-0057: a tray icon or tooltip change that Explorer refuses while the system is busy (error 1460,
   seen in Production 0.26.8) is retried, and its error shows only when it lasts ten seconds.
 - T-0052: exiting while the window is hidden or minimized no longer loses its
@@ -103,16 +107,19 @@ do not change the Windows app mode.
 - Signing in the release workflow (T-0037). Its unsigned path ran for `v0.24.1`, `v0.24.2`,
   `v0.25.2`, `v0.26.1`, `v0.26.2` and `v0.26.3`; `v0.26.3` was published unsigned.
 - Whose license covers Visual Studio Enterprise on GitHub's runner (ADR-0038).
+- Parallel tracking: the tray double click and Stop all tracking clicked, the counted tooltip on the
+  desktop, and midnight, locking, sleep and recovery with several tracks outside tests (T-0056).
 - Multiple monitors and DPI combinations, real sleep/hibernate/logoff/shutdown, clean machines,
   native reduced-motion switching and hardware GPU use (T-0002).
 
 ## Exact next step
 
 0.26.8 is published, and the owner reports that its window keeps its place in Production.
-T-0053 to T-0055 are done, and T-0056 has its window, tray, setting, text and guide; its desktop check in Development and release 0.27.0 remain. Parallel tracking ships as 0.27.0 after
-T-0056, built through scripts/build.ps1 only for that release; until then nothing is released, and
-`main` already holds schema six, which 0.26.8 cannot open. T-0057 waits for a release too; shipping
-it before 0.27.0 would need a branch from `v0.26.8`, which is the owner's choice. T-0034 also remains in progress, waiting for the owner.
+T-0053 to T-0057 are done, and 0.27.0 is built in `dist/AttentionFocus-0.27.0/` and verified. Next:
+with the owner's instruction, push `main`, tag `v0.27.0` and publish its release as for 0.26.8; the
+owner then upgrades Production, whose history 0.27.0 converts to schema six with a backup. Any change
+to a release input now needs 0.27.1, since 0.27.0 is stamped. T-0034 also remains in progress,
+waiting for the owner.
 See [tasks/INDEX.md](../tasks/INDEX.md) for T-0034 and T-0037; the SignPath application is postponed
 by the owner (2026-11-06). Research compatibility before any further migration.
 

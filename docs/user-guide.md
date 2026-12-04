@@ -138,7 +138,7 @@ history only. The window and tray share both daily values.
   All-project Today also includes unassigned focus.
   Long names are shortened; the project's window label shows its full name in one hint.
   While stopped, project Today refers to the saved next project. With several activities
-  at once, hover names the running activities, newest first.
+  at once, hover gives their number and names them, newest first, in place of **Session**.
 - A right click opens the menu with Show Focus, Start/Stop, and Exit.
 - **Hide to tray** hides the window. Closing the window normally hides it too.
 - **Exit** saves the active session and ends the app. Use Exit before replacing its EXE.

@@ -56,5 +56,4 @@ delay, so a retry also happens while the window is hidden.
 
 ## Handoff
 
-Ships with the next release. `main` already holds schema six (T-0053), so a release before 0.27.0
-would need its own branch from `v0.26.8`; that is the owner's choice.
+Ships in 0.27.0, built and verified on 2026-12-04 with T-0056; publishing it needs the owner.

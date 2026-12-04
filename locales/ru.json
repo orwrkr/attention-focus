@@ -82,7 +82,7 @@
   "tray.tooltip_unavailable": "недоступно",
   "tray.tooltip_review": "Нужно принять прерванное время",
   "tray.tooltip_project": "Проект: {name}",
-  "tray.tooltip_tracks": "Идёт: {name}",
+  "tray.tooltip_tracks": "Идёт ({number}): {name}",
   "counters.current_interval": "Текущий интервал",
   "counters.today_project": "Сегодня по проекту",
   "counters.today_all": "Сегодня — все проекты",

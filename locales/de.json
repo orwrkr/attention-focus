@@ -80,7 +80,7 @@
   "tray.tooltip_unavailable": "nicht verfügbar",
   "tray.tooltip_review": "Unterbrochene Zeit zu übernehmen",
   "tray.tooltip_project": "Projekt: {name}",
-  "tray.tooltip_tracks": "Läuft: {name}",
+  "tray.tooltip_tracks": "Läuft ({number}): {name}",
   "counters.current_interval": "Aktuelles Intervall",
   "counters.today_project": "Heute für Projekt",
   "counters.today_all": "Heute - alle Projekte",

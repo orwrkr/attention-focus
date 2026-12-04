@@ -80,7 +80,7 @@
   "tray.tooltip_unavailable": "indisponível",
   "tray.tooltip_review": "Tempo interrompido a aceitar",
   "tray.tooltip_project": "Projeto: {name}",
-  "tray.tooltip_tracks": "Em andamento: {name}",
+  "tray.tooltip_tracks": "Em andamento ({number}): {name}",
   "counters.current_interval": "Intervalo atual",
   "counters.today_project": "Hoje no projeto",
   "counters.today_all": "Hoje - todos os projetos",

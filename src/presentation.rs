@@ -66,12 +66,21 @@ pub fn tooltip(profile: Profile, state: &Snapshot) -> String {
         ],
     );
     let unavailable = || message("tray.tooltip_unavailable", &[]);
+    // With several activities running, one session time would be ambiguous, and its room goes to
+    // their names instead.
+    let session = if state.parallel && state.tracks.len() > 1 {
+        String::new()
+    } else {
+        format!(
+            "\n{}",
+            message(
+                "tray.tooltip_session",
+                &[("duration", &duration(state.elapsed_ms))]
+            )
+        )
+    };
     let times = format!(
-        "\n{}\n{}\n{}",
-        message(
-            "tray.tooltip_session",
-            &[("duration", &duration(state.elapsed_ms))]
-        ),
+        "{session}\n{}\n{}",
         message(
             "tray.tooltip_today_project",
             &[(
@@ -107,13 +116,14 @@ pub fn tooltip(profile: Profile, state: &Snapshot) -> String {
         String::new()
     };
     let project = {
+        let number = state.tracks.len().to_string();
         let prefix = message(
             if state.parallel && !state.tracks.is_empty() {
                 "tray.tooltip_tracks"
             } else {
                 "tray.tooltip_project"
             },
-            &[("name", "")],
+            &[("number", &number), ("name", "")],
         );
         let budget = room.saturating_sub(1 + units(&prefix));
         // With parallel tracking the tooltip names what runs, newest first (ADR-0045).
@@ -140,7 +150,13 @@ pub fn tooltip(profile: Profile, state: &Snapshot) -> String {
         if budget < SHORTEST_NAME {
             String::new()
         } else {
-            format!("\n{}", message(key, &[("name", &shorten(&name, budget))]))
+            format!(
+                "\n{}",
+                message(
+                    key,
+                    &[("number", &number), ("name", &shorten(&name, budget))]
+                )
+            )
         }
     };
     shorten(&format!("{title}{project}{times}{review}"), LIMIT)
@@ -247,10 +263,14 @@ mod tests {
             ..Snapshot::default()
         };
         let text = tooltip(Profile::Production, &state);
-        assert!(text.contains("Running: Gamma, Beta, Alpha\n"), "{text}");
+        assert!(text.contains("Running (3): Gamma, Beta, Alpha\n"), "{text}");
         assert!(
             !text.contains("Next"),
             "the selection is not running: {text}"
+        );
+        assert!(
+            !text.contains("Session"),
+            "one session time would be ambiguous: {text}"
         );
         // Many long names are shortened, and the times stay in every language.
         state.tracks = (1..=12)
@@ -264,6 +284,13 @@ mod tests {
                 assert!(text.contains("00:00:55"), "{language:?}: {text}");
             });
         }
+        // A single running activity keeps its session time.
+        state.tracks.truncate(1);
+        let text = tooltip(Profile::Production, &state);
+        assert!(
+            text.contains("Running (1): Project number 1") && text.contains("Session:"),
+            "{text}"
+        );
         // Without the option the tooltip names the activity, as before.
         state.parallel = false;
         assert!(tooltip(Profile::Production, &state).contains("Project: Next"));
