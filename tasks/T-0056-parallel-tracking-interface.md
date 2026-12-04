@@ -96,7 +96,10 @@ Nothing is tagged, pushed or published.
 
 ## Handoff
 
-Done. Publishing 0.27.0 (tag `v0.27.0`, push, release draft) needs the owner's instruction. After a push,
-Dependabot PR #13 is superseded and should close by itself. For the next version's guide: say that the
-CSV column **More than one activity ms** and a Markdown sentence state the time shared by several
-activities; it was left out because 0.27.0 was already built and stamped.
+Done. `main` was pushed with the owner's permission on 2026-12-05, but the owner holds the release: they
+will use 0.27.0 first, in case something important turns up. Tagging `v0.27.0` and publishing need their
+instruction. The project site keeps its published text until then, so that it does not describe a feature
+no release has: at the release, restore the two `site/index.html` items from commit `325b74a` (**Several
+at once, if you want.** and the Corrections wording), which deploys the site. For the next version's
+guide: say that the CSV column **More than one activity ms** and a Markdown sentence state the time
+shared by several activities; it was left out because 0.27.0 was already built and stamped.

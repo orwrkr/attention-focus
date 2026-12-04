@@ -1,6 +1,6 @@
 # Current Context
 
-Updated: 2026-12-04. History lives in Git and the task cards, and decisions in the ADRs.
+Updated: 2026-12-05. History lives in Git and the task cards, and decisions in the ADRs.
 
 ## Current state
 
@@ -115,9 +115,11 @@ do not change the Windows app mode.
 ## Exact next step
 
 0.26.8 is published, and the owner reports that its window keeps its place in Production.
-T-0053 to T-0057 are done, and 0.27.0 is built in `dist/AttentionFocus-0.27.0/` and verified. Next:
-with the owner's instruction, push `main`, tag `v0.27.0` and publish its release as for 0.26.8; the
-owner then upgrades Production, whose history 0.27.0 converts to schema six with a backup. Any change
+T-0053 to T-0057 are done, and 0.27.0 is built in `dist/AttentionFocus-0.27.0/` and verified; `main`
+is pushed (2026-12-05). The owner uses 0.27.0 before it is published, and 0.27.0 converts the history
+to schema six with a backup, which 0.26.8 cannot open. Next: act on what the owner finds; with their
+instruction, tag `v0.27.0` and publish its release as for 0.26.8, and restore the site's two items for
+parallel tracking (T-0056 handoff). Any change
 to a release input now needs 0.27.1, since 0.27.0 is stamped. T-0034 also remains in progress,
 waiting for the owner.
 See [tasks/INDEX.md](../tasks/INDEX.md) for T-0034 and T-0037; the SignPath application is postponed

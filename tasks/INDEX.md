@@ -64,8 +64,8 @@ Task template: `templates/TASK.md` from the repository root.
 
 Next check: the project panel (T-0035), native tray activation (T-0031) and a real midnight
 crossing (T-0032, T-0033) in Development, using fresh desktop permission.
-Release 0.27.0, with parallel tracking (T-0053 to T-0056, ADR-0045) and T-0057, is built and verified
-locally; tagging and publishing it need the owner's instruction.
+Release 0.27.0, with parallel tracking (T-0053 to T-0056, ADR-0045) and T-0057, is built, verified and
+pushed; the owner uses it before tagging and publishing, which need their instruction.
 Next steps: publishing through [T-0034](T-0034-public-release-readiness.md) and then
 [T-0037](T-0037-code-signing.md) needs the owner. T-0002 remains a separate desktop acceptance gate and does not authorize disruptive
 system tests.
