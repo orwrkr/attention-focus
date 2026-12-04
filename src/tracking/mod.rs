@@ -129,6 +129,11 @@ pub struct Snapshot {
     pub legacy_projects: Vec<(LegacyProject, i64)>,
 }
 impl Snapshot {
+    /// The running interval of an activity's project and task, if any.
+    pub fn track_of(&self, activity: &Activity) -> Option<&Track> {
+        let key = activity.key();
+        self.tracks.iter().find(|track| track.activity.key() == key)
+    }
     pub fn project(&self, id: i64) -> Option<&CatalogProject> {
         self.projects.iter().find(|project| project.id == id)
     }

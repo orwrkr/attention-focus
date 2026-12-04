@@ -107,21 +107,40 @@ pub fn tooltip(profile: Profile, state: &Snapshot) -> String {
         String::new()
     };
     let project = {
-        let prefix = message("tray.tooltip_project", &[("name", "")]);
+        let prefix = message(
+            if state.parallel && !state.tracks.is_empty() {
+                "tray.tooltip_tracks"
+            } else {
+                "tray.tooltip_project"
+            },
+            &[("name", "")],
+        );
         let budget = room.saturating_sub(1 + units(&prefix));
-        let name: String = state
-            .activity
-            .logical_label()
-            .chars()
-            .map(|c| if c.is_control() { ' ' } else { c })
-            .collect();
+        // With parallel tracking the tooltip names what runs, newest first (ADR-0045).
+        let tracks = state.parallel && !state.tracks.is_empty();
+        let name: String = if tracks {
+            state
+                .tracks
+                .iter()
+                .rev()
+                .map(|track| track.activity.logical_label().into_owned())
+                .collect::<Vec<_>>()
+                .join(", ")
+        } else {
+            state.activity.logical_label().into_owned()
+        }
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+        let key = if tracks {
+            "tray.tooltip_tracks"
+        } else {
+            "tray.tooltip_project"
+        };
         if budget < SHORTEST_NAME {
             String::new()
         } else {
-            format!(
-                "\n{}",
-                message("tray.tooltip_project", &[("name", &shorten(&name, budget))])
-            )
+            format!("\n{}", message(key, &[("name", &shorten(&name, budget))]))
         }
     };
     shorten(&format!("{title}{project}{times}{review}"), LIMIT)
@@ -200,5 +219,53 @@ mod tests {
         state.needs_review = true;
         assert!(tooltip(Profile::Production, &state).contains("Interrupted time to accept"));
         assert_eq!(shorten("\u{1f331}\u{1f331}", 4), "\u{1f331}\u{1f331}");
+    }
+    #[test]
+    fn with_parallel_tracking_the_tooltip_names_every_running_activity_newest_first() {
+        let activity = |id: i64, title: &str| Activity {
+            project: Some(Project {
+                id,
+                title: title.into(),
+                task: None,
+            }),
+            note: String::new(),
+        };
+        let track = |id: i64, title: &str| crate::tracking::Track {
+            id,
+            start_ms: 0,
+            elapsed_ms: 1_000,
+            activity: activity(id, title),
+        };
+        let mut state = Snapshot {
+            running: true,
+            parallel: true,
+            elapsed_ms: 1_000,
+            daily_project_ms: Some(42_000),
+            daily_all_ms: Some(55_000),
+            activity: activity(9, "Next"),
+            tracks: vec![track(1, "Alpha"), track(2, "Beta"), track(3, "Gamma")],
+            ..Snapshot::default()
+        };
+        let text = tooltip(Profile::Production, &state);
+        assert!(text.contains("Running: Gamma, Beta, Alpha\n"), "{text}");
+        assert!(
+            !text.contains("Next"),
+            "the selection is not running: {text}"
+        );
+        // Many long names are shortened, and the times stay in every language.
+        state.tracks = (1..=12)
+            .map(|id| track(id, &format!("Project number {id} \u{1f331}")))
+            .collect();
+        for language in crate::i18n::Language::ALL {
+            crate::i18n::with_language(language, || {
+                let text = tooltip(Profile::Development, &state);
+                assert!(text.encode_utf16().count() <= 127, "{language:?}: {text}");
+                assert!(text.contains("00:00:42"), "{language:?}: {text}");
+                assert!(text.contains("00:00:55"), "{language:?}: {text}");
+            });
+        }
+        // Without the option the tooltip names the activity, as before.
+        state.parallel = false;
+        assert!(tooltip(Profile::Production, &state).contains("Project: Next"));
     }
 }

@@ -109,7 +109,7 @@ do not change the Windows app mode.
 ## Exact next step
 
 0.26.8 is published, and the owner reports that its window keeps its place in Production.
-T-0053 to T-0055 are done; T-0056, the window, tray, setting and release, is next. Parallel tracking ships as 0.27.0 after
+T-0053 to T-0055 are done, and T-0056 has its window, tray, setting, text and guide; its desktop check in Development and release 0.27.0 remain. Parallel tracking ships as 0.27.0 after
 T-0056, built through scripts/build.ps1 only for that release; until then nothing is released, and
 `main` already holds schema six, which 0.26.8 cannot open. T-0057 waits for a release too; shipping
 it before 0.27.0 would need a branch from `v0.26.8`, which is the owner's choice. T-0034 also remains in progress, waiting for the owner.

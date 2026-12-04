@@ -85,6 +85,29 @@ Notes alone stay draft. Apply them with **Start new interval with changes** or
 **Save changes to current interval**, according to the option above; while stopped use
 **Apply selection**. A subsequent project/task change also includes the draft note.
 
+## Track several activities at once
+
+Turn on **Track several activities at once** in **Settings** when work continues in the
+background while you start something else. It is off by default and remembered separately
+for Production and Development.
+
+- **Start tracking** then adds the activity shown in the picker beside the ones already
+  running. Choosing a project or task only selects what to start next and never changes a
+  running interval, so **Start a new interval when project or task changes** does not apply.
+- **Running activities** lists every running one, newest first, with its time and its own
+  **Stop**. **Stop all** ends them at one moment.
+- The large button and **Current interval** follow the selected activity: **Stop tracking**
+  stops it while it runs, and **Start tracking** starts it beside the others when it does not.
+- A project and task, or Unassigned focus, runs at most once at a time. Two tasks of one
+  project, or two projects, may run together.
+- Each activity gets its full time. A total over several activities, such as a project, a
+  day, Today, the period or all time, counts a moment they share once. Reports state how much
+  time had more than one activity running, so rows can add up to more than the total.
+- Midnight, locking, sleep, signing out, Exit and recovery act on every running activity
+  together.
+- The option can be turned off once at most one activity runs. History that overlaps stays
+  as recorded.
+
 ## Find recent choices
 
 Both project and task lists put the most recently tracked choice first, including
@@ -107,13 +130,15 @@ history only. The window and tray share both daily values.
 
 - A single left click on the tray icon shows the window and brings it to the front.
   Opening waits briefly for Windows to distinguish a single click from a double click.
-- A double left click starts or stops tracking using the last applied selection.
+- A double left click starts or stops tracking using the last applied selection. With several
+  activities running it stops all of them, and the menu item reads **Stop all tracking**.
 - Hover shows status, project, **Session**, **Today/project** and **Today/all**.
   Today combines all its tasks and saved plus current time inside the Windows local
   calendar day, excluding interrupted time. Report filters do not affect this value.
   All-project Today also includes unassigned focus.
   Long names are shortened; the project's window label shows its full name in one hint.
-  While stopped, project Today refers to the saved next project.
+  While stopped, project Today refers to the saved next project. With several activities
+  at once, hover names the running activities, newest first.
 - A right click opens the menu with Show Focus, Start/Stop, and Exit.
 - **Hide to tray** hides the window. Closing the window normally hides it too.
 - **Exit** saves the active session and ends the app. Use Exit before replacing its EXE.
@@ -240,8 +265,11 @@ fields to retry. An earlier valid result keeps its own period and snapshot label
 - **Total (saved + running)** adds finalized and active time in the selected period,
   excluding interrupted time. Project, task and day tables end with **Total saved**.
 - **Saved focus** includes finalized sessions in the selected period.
-- **Running now** is the active interval's elapsed time inside this filter. It remains
+- **Running now** is the time the running interval adds inside this filter. It remains
   separate from Saved focus until the interval stops or switches.
+- **With more than one activity** appears only when activities ran at the same time
+  inside the filter. Totals count that time once, while each task row keeps its activity's
+  full time, so rows can add up to more than the total.
 - **Interrupted, not counted yet** appears only when there is such time inside the filter:
   the part of a cut-off interval saved up to its last checkpoint. **Accept saved time** in
   the main window moves it into Saved focus.
@@ -277,11 +305,15 @@ existing history; sessions keep the names they recorded.
 **Charts** sit above the tables and follow the selected period and time zone. Choose a view:
 
 - **Timeline** shows when you worked. Each day is a row on a 24-hour axis, with one block per
-  session and the day's total. Time crossing midnight appears on both days.
+  session and the day's total. Time crossing midnight appears on both days. Sessions that
+  overlap take separate lanes, so a day with several activities at once is taller.
 - **By day** shows how much you worked. Each day is a column divided by project. A single
-  day becomes one bar with each project's share.
+  day becomes one bar with each project's share. Where projects ran at the same time, the
+  column is as tall as the day's time counted once, and the projects share it in proportion
+  to their full time; hover lists each project's full time.
 - **Weekly rhythm** shows when you usually work: time per weekday and hour, where a stronger
-  color means more time.
+  color means more time. Time shared by several activities counts once, so an hour never
+  holds more than an hour.
 
 Solid marks are finished time. A lighter mark with an outline is the running interval. An
 outline alone is interrupted time, which stays out of day totals and Weekly rhythm,
@@ -298,7 +330,7 @@ time; only the choices below do.
 
 Right-click a block on **Timeline**, or a session under **Sessions**, and choose **Edit…**,
 **Delete…** or **Add interval…**. Right-click empty space on **Timeline** to add an interval at
-that time. Without a mouse, use **Add interval…** at the top of **Sessions**, and **Edit…** and
+that time; a time that another lane covers offers no draft there. Without a mouse, use **Add interval…** at the top of **Sessions**, and **Edit…** and
 **Delete…** inside an expanded session. The other chart views have no menu, because their marks
 are not single intervals. A block crossing midnight is one interval, so the menu on either part
 acts on all of it.
@@ -315,7 +347,8 @@ everything as it was.
   time first.
 - An interval cannot end in the future.
 - Intervals cannot overlap, though they can touch. A message names the interval in the way, and
-  no other interval moves by itself.
+  no other interval moves by itself. With **Track several activities at once** on, an interval
+  may overlap other activities but never the same project and task.
 - A local time that a daylight-saving change skips or repeats is refused.
 - After you change a start or end, the duration is the time between them. Changing only the
   project, task or note leaves the times alone.

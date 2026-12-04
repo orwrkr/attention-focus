@@ -2,7 +2,7 @@
 use crate::{
     i18n::{self, t},
     presentation::duration,
-    tracking::Snapshot,
+    tracking::{Command, Snapshot, Track},
 };
 use eframe::egui::{self, Rect};
 
@@ -11,21 +11,49 @@ pub struct Response {
     pub bounds: [Rect; 3],
 }
 
+/// The interval that the first card shows and its button starts or stops.
+#[derive(Clone, Copy)]
+pub struct Current {
+    pub running: bool,
+    pub elapsed_ms: u64,
+}
+impl Current {
+    /// Without parallel tracking: the one running interval.
+    pub fn of(state: &Snapshot) -> Self {
+        Self {
+            running: state.running,
+            elapsed_ms: state.elapsed_ms,
+        }
+    }
+}
+
 pub fn show(ui: &mut egui::Ui, state: &Snapshot, ready: bool, enabled: bool) -> Response {
+    show_current(ui, state, Current::of(state), ready, enabled)
+}
+
+/// With parallel tracking the first card follows the selected activity's own interval.
+pub fn show_current(
+    ui: &mut egui::Ui,
+    state: &Snapshot,
+    current: Current,
+    ready: bool,
+    enabled: bool,
+) -> Response {
     if i18n::current().is_rtl() {
         // Cards are placed by measure, so the row itself must run from left to right.
         return ui
             .with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
-                cards(ui, state, ready, enabled, true)
+                cards(ui, state, current, ready, enabled, true)
             })
             .inner;
     }
-    cards(ui, state, ready, enabled, false)
+    cards(ui, state, current, ready, enabled, false)
 }
 
 fn cards(
     ui: &mut egui::Ui,
     state: &Snapshot,
+    current: Current,
     ready: bool,
     enabled: bool,
     mirrored: bool,
@@ -40,7 +68,7 @@ fn cards(
     let mut toggle = false;
     let mut bounds = [Rect::NOTHING; 3];
     let mut card = |ui: &mut egui::Ui, index: usize, width: f32| {
-        let active = index == 0 && state.running && ready;
+        let active = index == 0 && current.running && ready;
         let accent = if ui.visuals().dark_mode {
             egui::Color32::from_rgb(67, 188, 143)
         } else {
@@ -82,7 +110,7 @@ fn cards(
                         }
                     }
                     let value = [
-                        Some(state.elapsed_ms),
+                        Some(current.elapsed_ms),
                         state.daily_project_ms,
                         state.daily_all_ms,
                     ][index];
@@ -106,7 +134,7 @@ fn cards(
                             } else {
                                 ui.label(if !ready {
                                     t("counters.opening_history")
-                                } else if state.running {
+                                } else if current.running {
                                     t("counters.tracking")
                                 } else {
                                     t("counters.stopped")
@@ -115,7 +143,7 @@ fn cards(
                         });
                         toggle |= crate::ui_support::primary_action(
                             ui,
-                            if state.running {
+                            if current.running {
                                 t("tray.stop")
                             } else {
                                 t("tray.start")
@@ -164,6 +192,45 @@ fn cards(
         });
     }
     Response { toggle, bounds }
+}
+
+/// The running intervals, newest first, each with its time and Stop, and Stop all for several.
+pub fn running_tracks(ui: &mut egui::Ui, tracks: &[Track], free: bool) -> Option<Command> {
+    let mut command = None;
+    ui.group(|ui| {
+        ui.set_min_width(ui.available_width());
+        ui.horizontal_wrapped(|ui| {
+            ui.strong(t("main.running_activities"));
+            if tracks.len() > 1
+                && ui
+                    .add_enabled(free, egui::Button::new(t("main.stop_all")))
+                    .clicked()
+            {
+                command = Some(Command::Stop);
+            }
+        });
+        for track in tracks.iter().rev() {
+            ui.horizontal(|ui| {
+                if ui
+                    .add_enabled(free, egui::Button::new(t("main.stop_track")))
+                    .clicked()
+                {
+                    command = Some(Command::StopTrack(track.id));
+                }
+                ui.monospace(duration(track.elapsed_ms));
+                ui.strong(track.activity.painted_label().as_ref());
+                if let Some(task) = track
+                    .activity
+                    .project
+                    .as_ref()
+                    .and_then(|p| p.task.as_ref())
+                {
+                    ui.label(i18n::user(task).as_ref());
+                }
+            });
+        }
+    });
+    command
 }
 
 #[cfg(test)]
@@ -403,5 +470,104 @@ mod tests {
         }
         assert!(point.is_some());
         assert_eq!(full_hints, 1);
+    }
+    /// Every text painted in one frame.
+    fn painted(output: &egui::FullOutput) -> Vec<(String, egui::Pos2)> {
+        output
+            .shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) => Some((text.galley.job.text.clone(), text.pos)),
+                _ => None,
+            })
+            .collect()
+    }
+    #[test]
+    fn running_tracks_list_newest_first_and_stop_one_or_all() {
+        let track = |id: i64, title: &str, task: Option<&str>, elapsed_ms: u64| Track {
+            id,
+            start_ms: 0,
+            elapsed_ms,
+            activity: crate::tracking::Activity {
+                project: Some(crate::tracking::Project {
+                    id,
+                    title: title.into(),
+                    task: task.map(Into::into),
+                }),
+                note: String::new(),
+            },
+        };
+        let tracks = [
+            track(1, "Alpha", Some("Draft \u{1f331}"), 3_600_000),
+            track(2, "Beta", None, 60_000),
+        ];
+        let context = egui::Context::default();
+        let screen = Some(Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(600.0, 400.0),
+        ));
+        let frame = |events: Vec<egui::Event>, time: f64| {
+            let mut command = None;
+            let mut output = context.run_ui(
+                egui::RawInput {
+                    screen_rect: screen,
+                    time: Some(time),
+                    events,
+                    ..Default::default()
+                },
+                |ui| command = running_tracks(ui, &tracks, true),
+            );
+            output.textures_delta.clear();
+            (painted(&output), command)
+        };
+        let (texts, _) = frame(Vec::new(), 0.0);
+        let names: Vec<&str> = texts.iter().map(|(text, _)| text.as_str()).collect();
+        let position = |name: &str| names.iter().position(|n| *n == name).unwrap();
+        assert!(names.contains(&"Running activities") && names.contains(&"Stop all"));
+        assert!(
+            position("Beta") < position("Alpha"),
+            "newest first: {names:?}"
+        );
+        assert!(names.contains(&"01:00:00") || names.iter().any(|n| n.contains("1:00:00")));
+        // Clicking a row's Stop stops that interval; Stop all stops every one.
+        let click = |at: egui::Pos2| {
+            let at = at + egui::vec2(2.0, 4.0);
+            [
+                vec![egui::Event::PointerMoved(at)],
+                vec![egui::Event::PointerButton {
+                    pos: at,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: egui::Modifiers::NONE,
+                }],
+                vec![egui::Event::PointerButton {
+                    pos: at,
+                    button: egui::PointerButton::Primary,
+                    pressed: false,
+                    modifiers: egui::Modifiers::NONE,
+                }],
+            ]
+        };
+        let stops: Vec<egui::Pos2> = texts
+            .iter()
+            .filter(|(text, _)| text == "Stop")
+            .map(|(_, at)| *at)
+            .collect();
+        assert_eq!(stops.len(), 2);
+        let mut time = 1.0;
+        let mut result = |events: [Vec<egui::Event>; 3]| {
+            let mut last = None;
+            for events in events {
+                time += 0.05;
+                last = frame(events, time).1;
+            }
+            last
+        };
+        assert!(matches!(
+            result(click(stops[0])),
+            Some(Command::StopTrack(2))
+        ));
+        let all = texts.iter().find(|(text, _)| text == "Stop all").unwrap().1;
+        assert!(matches!(result(click(all)), Some(Command::Stop)));
     }
 }

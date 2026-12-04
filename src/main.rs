@@ -93,8 +93,18 @@ fn show_item_text(profile: Profile) -> String {
         &[],
     )
 }
-fn toggle_item_text(running: bool) -> String {
-    i18n::message(if running { "tray.stop" } else { "tray.start" }, &[])
+/// The tray's Start or Stop, which stops every running interval at once.
+fn toggle_item_text(state: &tracking::Snapshot) -> String {
+    i18n::message(
+        if state.tracks.len() > 1 {
+            "tray.stop_all"
+        } else if state.running {
+            "tray.stop"
+        } else {
+            "tray.start"
+        },
+        &[],
+    )
 }
 
 /// Applies the result of one tray update to the window's error line: a lasting failure shows its
@@ -200,7 +210,11 @@ impl Desktop {
         let (sender, actions) = mpsc::channel();
         let menu = Menu::new();
         let show = MenuItem::new(show_item_text(profile), true, None);
-        let toggle = MenuItem::new(toggle_item_text(false), false, None);
+        let toggle = MenuItem::new(
+            toggle_item_text(&tracking::Snapshot::default()),
+            false,
+            None,
+        );
         let exit = MenuItem::new(i18n::message("tray.exit", &[]), true, None);
         let opening = i18n::message("tray.opening_history", &[("title", profile.title())]);
         let tray_result = (|| -> Result<TrayIcon, Box<dyn std::error::Error>> {
@@ -394,8 +408,7 @@ impl Desktop {
         i18n::set_language(language);
         self.fonts.set_language(language);
         self.show_item.set_text(show_item_text(self.profile));
-        self.toggle_item
-            .set_text(toggle_item_text(self.state.running));
+        self.toggle_item.set_text(toggle_item_text(&self.state));
         self.exit_item.set_text(i18n::message("tray.exit", &[]));
         self.tooltip_wanted = presentation::tooltip(self.profile, &self.state);
         self.reports.language_changed();
@@ -758,7 +771,7 @@ impl eframe::App for Desktop {
                     if self.tray.is_some() {
                         self.tooltip_wanted = presentation::tooltip(self.profile, &state);
                     }
-                    self.toggle_item.set_text(toggle_item_text(state.running));
+                    self.toggle_item.set_text(toggle_item_text(&state));
                     self.toggle_item.set_enabled(
                         !state.needs_review && (state.running || self.lifecycle.is_some()),
                     );
@@ -1033,12 +1046,32 @@ impl eframe::App for Desktop {
                             let enabled = self.ready && !self.outbox.busy();
                             let mut split_on_change =
                                 self.state.change_mode == tracking::ChangeMode::NewInterval;
+                            let mut parallel = self.state.parallel;
+                            // Turning it off waits until at most one activity runs.
+                            let locked = parallel && self.state.tracks.len() > 1;
+                            if attention_focus::ui_support::with_info(
+                                ui,
+                                &i18n::message("settings.parallel_hint", &[]),
+                                |ui| {
+                                    ui.add_enabled(
+                                        enabled && !locked,
+                                        egui::Checkbox::new(
+                                            &mut parallel,
+                                            i18n::checkbox_label(ui, "settings.parallel"),
+                                        ),
+                                    )
+                                },
+                            )
+                            .changed()
+                            {
+                                self.command(tracking::Command::SetParallel(parallel));
+                            }
                             if attention_focus::ui_support::with_info(
                                 ui,
                                 &i18n::message("settings.split_on_change_hint", &[]),
                                 |ui| {
                                     ui.add_enabled(
-                                        enabled,
+                                        enabled && !self.state.parallel,
                                         egui::Checkbox::new(
                                             &mut split_on_change,
                                             i18n::checkbox_label(ui, "settings.split_on_change"),
@@ -1115,8 +1148,26 @@ impl eframe::App for Desktop {
                     } else {
                         self.notices.close();
                     }
+                    // With parallel tracking the picker chooses the next activity, which may already
+                    // be one of the running ones (ADR-0045).
+                    let parallel = self.state.parallel;
+                    let current = if parallel {
+                        self.state.track_of(&self.activity).map_or(
+                            attention_focus::counters::Current {
+                                running: false,
+                                elapsed_ms: 0,
+                            },
+                            |track| attention_focus::counters::Current {
+                                running: true,
+                                elapsed_ms: track.elapsed_ms,
+                            },
+                        )
+                    } else {
+                        attention_focus::counters::Current::of(&self.state)
+                    };
+                    let current_track = self.state.track_of(&self.activity).map(|track| track.id);
                     ui.label(
-                        egui::RichText::new(if self.state.running {
+                        egui::RichText::new(if current.running {
                             i18n::t("main.tracking_now")
                         } else {
                             i18n::t("main.next_activity")
@@ -1138,18 +1189,34 @@ impl eframe::App for Desktop {
                         self.ready && !self.outbox.busy() && !self.state.needs_review,
                         |ui| self.activity_picker(ui),
                     );
+                    if parallel && !self.state.tracks.is_empty() {
+                        ui.add_space(8.0);
+                        let free = self.ready && !self.outbox.busy();
+                        if let Some(command) = i18n::mirrored(ui, |ui| {
+                            attention_focus::counters::running_tracks(ui, &self.state.tracks, free)
+                        }) {
+                            self.command(command);
+                        }
+                    }
                     ui.add_space(12.0);
                     let enabled = self.ready
                         && !self.outbox.busy()
                         && !self.state.needs_review
-                        && (self.state.running
+                        && (current.running
                             || (self.lifecycle.is_some() && self.state.available(&self.activity)));
-                    if attention_focus::counters::show(ui, &self.state, self.ready, enabled).toggle
+                    if attention_focus::counters::show_current(
+                        ui,
+                        &self.state,
+                        current,
+                        self.ready,
+                        enabled,
+                    )
+                    .toggle
                     {
-                        self.command(if self.state.running {
-                            tracking::Command::Stop
-                        } else {
-                            tracking::Command::Start(self.activity.clone())
+                        self.command(match (parallel, current_track) {
+                            (true, Some(id)) => tracking::Command::StopTrack(id),
+                            (false, _) if self.state.running => tracking::Command::Stop,
+                            _ => tracking::Command::Start(self.activity.clone()),
                         });
                     }
                     ui.add_space(8.0);

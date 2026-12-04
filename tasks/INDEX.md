@@ -57,7 +57,7 @@
 | [T-0053](T-0053-parallel-tracking-engine.md) | done | Parallel Tracking: Storage and Engine | ADR-0045 |
 | [T-0054](T-0054-covered-time-totals.md) | done | Parallel Tracking: Covered-Time Totals | T-0053 |
 | [T-0055](T-0055-overlapping-charts.md) | done | Parallel Tracking: Charts With Overlap | T-0054 |
-| [T-0056](T-0056-parallel-tracking-interface.md) | ready | Parallel Tracking: Window, Tray and Release | T-0053; T-0054; T-0055 |
+| [T-0056](T-0056-parallel-tracking-interface.md) | in progress | Parallel Tracking: Window, Tray and Release | T-0053; T-0054; T-0055 |
 | [T-0057](T-0057-tray-update-timeouts.md) | done | Tray Updates That Time Out While the System Is Busy | T-0007; T-0021 |
 
 Task template: `templates/TASK.md` from the repository root.
